@@ -13,6 +13,7 @@ export const GAME_SLUGS = {
   explodingkitten: "exploding-kitten",
   scribble: "scribble",
   neonhop: "neon-hop",
+  skywar: "sky-war",
 };
 
 const SLUG_TO_GAME = Object.fromEntries(

@@ -13,6 +13,7 @@ const GAME_LOADERS = {
   explodingkitten: () => import("./ExplodingKitten/ExplodingKitten"),
   scribble: () => import("./Scribble/ScribbleApp"),
   neonhop: () => import("./NeonHop/NeonHopApp"),
+  skywar: () => import("./SkyWar/SkyWarApp"),
 };
 const App = lazy(GAME_LOADERS.wordchain);
 const WordleApp = lazy(GAME_LOADERS.wordle);
@@ -21,6 +22,7 @@ const CaroApp = lazy(GAME_LOADERS.caro);
 const ExplodingKitten = lazy(GAME_LOADERS.explodingkitten);
 const ScribbleApp = lazy(GAME_LOADERS.scribble);
 const NeonHopApp = lazy(GAME_LOADERS.neonhop);
+const SkyWarApp = lazy(GAME_LOADERS.skywar);
 
 /* Tải trước chunk khi hover/focus card để bấm vào gần như mở ngay */
 function preloadGame(id) {
@@ -66,6 +68,7 @@ const HUB_STYLES = `
   }
 
   .gh-tag-orange { background: rgba(249,115,22,0.1); color: #f97316; border: 1px solid rgba(249,115,22,0.22); }
+  .gh-tag-sky { background: rgba(56,189,248,0.1); color: #38bdf8; border: 1px solid rgba(56,189,248,0.25); }
   .gh-tag-purple { background: rgba(195,91,255,0.1); color: #c35bff; border: 1px solid rgba(195,91,255,0.25); }
   .gh-tag-yellow { background: rgba(244,196,48,0.08); color: #f4c430; border: 1px solid rgba(244,196,48,0.25); }
 
@@ -586,6 +589,14 @@ const HUB_STYLES = `
   }
 
   /* ── Scribble thumb ── */
+  /* ── Sky War thumb ── */
+  .swt-thumb { position: relative; z-index: 1; width: 100%; height: 100%; overflow: hidden;
+    background: linear-gradient(#1e4f8f, #5aa9e6 65%, #a8dcff); }
+  .swt-hill { position: absolute; bottom: -30px; width: 60%; height: 70px; border-radius: 50% 50% 0 0; background: #3f9a4a; }
+  .swt-plane { position: absolute; width: 34px; height: 34px; animation: swt-fly 2.6s ease-in-out infinite; }
+  .swt-shot { position: absolute; height: 3px; width: 18px; border-radius: 2px; background: #ffe08a; box-shadow: 0 0 6px #ffd23f; }
+  @keyframes swt-fly { 0%,100% { transform: translateY(0) rotate(var(--r)); } 50% { transform: translateY(-6px) rotate(var(--r)); } }
+  @media (prefers-reduced-motion: reduce) { .swt-plane { animation: none; transform: rotate(var(--r)); } }
   /* ── Neon Hop thumb ── */
   .nhp-thumb { position: relative; z-index: 1; width: 100%; height: 100%; overflow: hidden;
     background: linear-gradient(#07061a, #2a0f4a 70%, #5a1a6a); }
@@ -872,10 +883,20 @@ const GAMES = [
     tagClass: "gh-tag-purple",
     thumb: "neonhop",
   },
+  {
+    id: "skywar",
+    num: "08 / ACTION",
+    title: "Sky War",
+    desc: "Không chiến 2–4 người · xoay 360° · thắng 5 ván",
+    players: "2–4",
+    accent: "#38bdf8",
+    tagClass: "gh-tag-sky",
+    thumb: "skywar",
+  },
 ];
 
-const GAME_COMPONENTS = { wordchain: App, wordle: WordleApp, ludo: LudoApp, caro: CaroApp, explodingkitten: ExplodingKitten, scribble: ScribbleApp, neonhop: NeonHopApp };
-const GAME_NAMES = { wordchain: "Word Chain", wordle: "Wordle", ludo: "Cờ Cá Ngựa", caro: "Cờ Caro", explodingkitten: "Exploding Kitten", scribble: "Scribble It", neonhop: "Neon Hop" };
+const GAME_COMPONENTS = { wordchain: App, wordle: WordleApp, ludo: LudoApp, caro: CaroApp, explodingkitten: ExplodingKitten, scribble: ScribbleApp, neonhop: NeonHopApp, skywar: SkyWarApp };
+const GAME_NAMES = { wordchain: "Word Chain", wordle: "Wordle", ludo: "Cờ Cá Ngựa", caro: "Cờ Caro", explodingkitten: "Exploding Kitten", scribble: "Scribble It", neonhop: "Neon Hop", skywar: "Sky War" };
 
 /* ── Resume game đang mở sau khi F5 ── */
 const ACTIVE_GAME_KEY = "gh_active_game";
@@ -916,6 +937,7 @@ const MARQUEE_ITEMS = [
   { label: "EXPLODING KITTEN — LIVE", color: "#f97316", live: true },
   { label: "SCRIBBLE IT — LIVE", color: "#f4c430", live: true },
   { label: "NEON HOP — BXH TUẦN", color: "#c35bff", live: true },
+  { label: "SKY WAR — LIVE", color: "#38bdf8", live: true },
 ];
 
 /* ──────────────────────────────────��──────────
@@ -1098,6 +1120,24 @@ function NeonHopThumb() {
   );
 }
 
+function SkyWarThumb() {
+  const plane = (c, style) => (
+    <svg className="swt-plane" style={style} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M2 12l7-2 4-7h2l-2 7 6-1 2-3h1.5l-1 4 1 4H21l-2-3-6-1 2 7h-2l-4-7-7-2z" fill={c} />
+    </svg>
+  );
+  return (
+    <div className="swt-thumb">
+      <div className="swt-hill" style={{ left: "-10%" }} />
+      <div className="swt-hill" style={{ right: "-14%", height: 90 }} />
+      {plane("#ef476f", { left: "18%", top: "30%", "--r": "-12deg" })}
+      <div className="swt-shot" style={{ left: "34%", top: "34%", transform: "rotate(-12deg)" }} />
+      {plane("#3a86ff", { right: "18%", top: "22%", "--r": "195deg", animationDelay: "-1.2s" })}
+      {plane("#ffbe0b", { left: "52%", top: "58%", "--r": "20deg", animationDelay: "-0.6s" })}
+    </div>
+  );
+}
+
 /* ─────────────────────────────────────────────
    GAME CARD
 ───────────────────────────────────────────── */
@@ -1138,6 +1178,7 @@ function GameCard({ game, onPlay }) {
         {game.thumb === "explodingkitten" && <ExplodingKittenThumb />}
         {game.thumb === "scribble" && <ScribbleThumb />}
         {game.thumb === "neonhop" && <NeonHopThumb />}
+        {game.thumb === "skywar" && <SkyWarThumb />}
 
         <div className="gh-play-pill">▶ Chơi ngay</div>
       </div>

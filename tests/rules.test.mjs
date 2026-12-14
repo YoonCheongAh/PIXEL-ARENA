@@ -65,6 +65,20 @@ await t("LB: field lạ", set(ref(B, `${LB}/uidB`), entry(3, { hacked: true })),
 await t("LB: tên bảng lạ", set(ref(B, `leaderboards/other/uidB`), entry(3)), false);
 await t("LB: chưa đăng nhập không đọc", get(ref(anon, LB)), false);
 await t("LB: đọc top theo score", get(query(ref(B, LB), orderByChild("score"), limitToLast(50))), true);
+// Sky War (skyWarService)
+const SW = "SKY234";
+await t("SW: A tạo phòng", set(ref(A, `rooms/${SW}`), { status: "waiting", gameType: "skywar", members: { uidA: true }, players: { player1: { name: "A", avatar: "", online: true, uid: "uidA" } }, createdAt: 1 }), true);
+await t("SW: B vào ghế trống", update(ref(B, `rooms/${SW}`), { "members/uidB": true, "players/player2": { name: "B", avatar: "", online: true, uid: "uidB" }, status: "ready" }), true);
+await t("SW: C chiếm ghế đã có người", update(ref(C, `rooms/${SW}`), { "members/uidC": true, "players/player2": { name: "C", avatar: "", online: true, uid: "uidC" }, status: "ready" }), false);
+await t("SW: C vào ghế 3", update(ref(C, `rooms/${SW}`), { "members/uidC": true, "players/player3": { name: "C", avatar: "", online: true, uid: "uidC" }, status: "ready" }), true);
+await t("SW: A bắt đầu trận", update(ref(A, `rooms/${SW}`), { status: "playing", sky: { round: 1, phase: "fight", startAt: 1, seed: 1, alive: { player1: true, player2: true, player3: true }, wins: { player1: 0, player2: 0, player3: 0 } } }), true);
+await t("SW: B gửi vị trí", set(ref(B, `rooms/${SW}/skylive/player2`), { x: 1, y: 2, hp: 90, rd: 1 }), true);
+await t("SW: B transaction /sky", runTransaction(ref(B, `rooms/${SW}/sky`), sky => { if (sky) sky.alive.player2 = false; return sky; }), true);
+await t("SW: C nhặt vật phẩm", runTransaction(ref(C, `rooms/${SW}/sky/taken/i0`), cur => (cur ? undefined : "player3")), true);
+await t("SW: người lạ ghi skylive", set(ref(env.authenticatedContext("uidD").database(), `rooms/${SW}/skylive/player4`), { x: 1 }), false);
+await t("SW: chủ phòng đổi chỉ số", set(ref(A, `rooms/${SW}/skycfg/fireRate`), 3), true);
+await t("SW: người lạ đổi chỉ số", set(ref(env.authenticatedContext("uidD").database(), `rooms/${SW}/skycfg/bulletDmg`), 999), false);
+await t("SW: B rời phòng (xoá ghế)", remove(ref(B, `rooms/${SW}/players/player2`)), true);
 console.log(`\n${pass} pass, ${fail} fail`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);
