@@ -8,10 +8,12 @@ import { db, serverNow } from "../firebase";
 import { useAuth } from "../auth/AuthContext";
 import UserAvatar from "../components/UserAvatar";
 import { playSfx, toggleMute, isMuted } from "./WordleSound";
+import { loadFonts, useGameStyles, isSubmitEnter, prefersReducedMotion } from "../shared/gameUi";
+
+loadFonts("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap");
 
 /* ─── STYLES ─────────────────────────────────────────── */
 const STYLES = `
-  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   :root {
@@ -26,7 +28,7 @@ const STYLES = `
     --c-yellow: #d29922;
     --c-yellow-dim: #3a2f00;
     --c-absent: #21262d;
-    --c-absent-text: #484f58;
+    --c-absent-text: #8b949e; /* trước #484f58 ≈ 2:1 trên nền ô — gần như không đọc được */
     --c-red: #f85149;
     --c-red-dim: #3d1a1a;
     --c-blue: #58a6ff;
@@ -47,10 +49,11 @@ const STYLES = `
 
   .app { width: 100%; max-width: 600px; padding: 24px 16px 80px; }
   .wld-mute {
-    position: fixed; top: 14px; right: 14px; z-index: 50;
-    width: 36px; height: 36px; border: 1px solid var(--c-border);
+    /* top 62px: nằm dưới thanh "← Hub" (cao 50px, z-index 200) thay vì bị nó che */
+    position: fixed; top: 62px; right: 14px; z-index: 50;
+    width: 44px; height: 44px; border: 1px solid var(--c-border);
     border-radius: 50%; background: rgba(22, 27, 34, 0.92); color: var(--c-text);
-    cursor: pointer; font-size: 15px; line-height: 1;
+    cursor: pointer; display: grid; place-items: center;
     transition: border-color 0.15s, opacity 0.15s, transform 0.1s;
   }
   .wld-mute:hover { border-color: var(--c-green); }
@@ -64,17 +67,18 @@ const STYLES = `
     color: var(--c-text);
   }
   .logo-text em { color: var(--c-green); font-style: normal; }
-  .logo-sub { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--c-muted); margin-bottom: 40px; letter-spacing: 0.5px; }
+  .logo-sub { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #9198a1; margin-bottom: 40px; letter-spacing: 0.5px; }
 
   .card { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 12px; padding: 20px; margin-bottom: 12px; }
-  .card-title { font-size: 11px; font-weight: 600; color: var(--c-muted); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 14px; }
+  .field-label { display: block; font-size: 12px; color: #9198a1; margin: 0 0 6px 2px; font-family: 'JetBrains Mono', monospace; }
+  .card-title { font-size: 12px; font-weight: 600; color: var(--c-muted); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 14px; }
 
   .inp {
     width: 100%; background: var(--c-bg); border: 1px solid var(--c-border);
     border-radius: 8px; color: var(--c-text);
     font-family: 'Space Grotesk', sans-serif; font-size: 15px;
     padding: 11px 14px; outline: none; transition: border-color 0.15s;
-    margin-bottom: 10px; display: block;
+    margin-bottom: 10px; display: block; min-height: 46px;
   }
   .inp:focus { border-color: var(--c-green); }
   .inp::placeholder { color: var(--c-muted); }
@@ -82,7 +86,7 @@ const STYLES = `
   .inp-locked { opacity: .5; cursor: not-allowed; color: var(--c-muted); background: var(--c-surface2); }
 
   .btn {
-    display: block; width: 100%; padding: 13px 16px;
+    display: block; width: 100%; padding: 13px 16px; min-height: 46px;
     border-radius: 8px; border: none; cursor: pointer;
     font-family: 'Space Grotesk', sans-serif; font-size: 14px; font-weight: 600;
     transition: opacity 0.15s, transform 0.1s; text-align: center;
@@ -96,17 +100,18 @@ const STYLES = `
   .btn-danger { background: transparent; color: var(--c-red); border: 1px solid var(--c-red-dim); margin-top: 8px; }
   .btn-danger:hover:not(:disabled) { background: var(--c-red-dim); }
 
-  .err { color: var(--c-red); font-size: 12px; font-family: 'JetBrains Mono', monospace; margin-top: 8px; text-align: center; }
+  .err { color: #ff7b72; font-size: 13px; font-family: 'JetBrains Mono', monospace; margin-top: 8px; text-align: center; }
 
   /* ── ROOM ── */
   .room-code-wrap { text-align: center; padding: 8px 0 4px; }
   .room-code {
+    display: inline-block; background: none; border: none; border-radius: 10px; padding: 2px 8px;
     font-family: 'JetBrains Mono', monospace; font-size: 44px; font-weight: 600;
     letter-spacing: 10px; color: var(--c-green); cursor: pointer;
     transition: opacity 0.15s;
   }
   .room-code:hover { opacity: 0.75; }
-  .room-hint { text-align: center; font-size: 11px; color: var(--c-muted); font-family: 'JetBrains Mono', monospace; margin-bottom: 16px; }
+  .room-hint { text-align: center; font-size: 12px; color: var(--c-muted); font-family: 'JetBrains Mono', monospace; margin-bottom: 16px; }
   .divider { border: none; border-top: 1px solid var(--c-border); margin: 14px 0; }
 
   .player-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--c-surface2); }
@@ -123,11 +128,11 @@ const STYLES = `
 
   .p-name { font-size: 14px; font-weight: 600; flex: 1; }
   .p-name-empty { color: var(--c-muted); font-weight: 400; }
-  .p-tag { font-size: 10px; font-family: 'JetBrains Mono', monospace; padding: 3px 8px; border-radius: 20px; }
+  .p-tag { font-size: 11px; font-family: 'JetBrains Mono', monospace; padding: 3px 8px; border-radius: 20px; }
   .tag-host  { background: var(--c-green-dim); color: var(--c-green); }
   .tag-join  { background: var(--c-blue-dim);  color: var(--c-blue); }
   .tag-wait  { background: var(--c-surface2);  color: var(--c-muted); }
-  .tag-you   { background: var(--c-surface2); color: #666; font-size: 9px; margin-left: 4px; padding: 2px 6px; }
+  .tag-you   { background: var(--c-surface2); color: #9198a1; font-size: 10px; margin-left: 4px; padding: 2px 6px; }
   .pulse { animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.35} }
 
@@ -135,7 +140,7 @@ const STYLES = `
   .g-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
   .g-logo { font-size: 18px; font-weight: 700; letter-spacing: -0.5px; }
   .g-logo em { color: var(--c-green); font-style: normal; }
-  .g-room { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--c-muted); }
+  .g-room { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--c-muted); }
 
   /* ── WORD NAV ── */
   .word-nav { display: flex; gap: 6px; margin-bottom: 12px; }
@@ -157,7 +162,7 @@ const STYLES = `
   .score-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
   .my-score { font-size: 15px; font-weight: 700; }
   .my-score span { color: var(--c-green); }
-  .word-label { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--c-muted); }
+  .word-label { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--c-muted); }
 
   /* ── SIDEBAR OTHERS (fixed left) ── */
   .sidebar-others {
@@ -179,7 +184,7 @@ const STYLES = `
     max-width: 82px;
   }
   .sidebar-player-name {
-    font-size: 10px;
+    font-size: 11px;
     font-family: 'JetBrains Mono', monospace;
     color: var(--c-muted);
     margin-bottom: 6px;
@@ -207,7 +212,17 @@ const STYLES = `
     margin-top: 2px;
   }
   .sidebar-status.done { color: var(--c-green); }
-  .sidebar-status.waiting { color: var(--c-muted); font-size: 9px; font-family: 'JetBrains Mono', monospace; }
+  .sidebar-status.waiting { color: var(--c-muted); font-size: 11px; font-family: 'JetBrains Mono', monospace; }
+
+  /* Màn hẹp: khung cố định bên trái từng đè lên lưới chữ → chuyển thành dải ngang phía trên */
+  @media (max-width: 920px) {
+    .sidebar-others {
+      position: static; transform: none; flex-direction: row; gap: 8px;
+      overflow-x: auto; justify-content: flex-start; margin: 0 0 12px; padding-bottom: 4px;
+    }
+    .sidebar-player { min-width: 78px; max-width: 78px; flex-shrink: 0; }
+    .sidebar-mini-grid .mini-cell { width: 9px; height: 9px; }
+  }
 
   /* ── MINI GRID (shared) ── */
   .mini-grid { display: flex; flex-direction: column; gap: 3px; }
@@ -223,11 +238,12 @@ const STYLES = `
   .g-row { display: flex; gap: 7px; justify-content: center; }
 
   .cell {
-    width: 62px; height: 62px;
+    /* co theo màn hình: 5 ô + 4 khe vừa khít bề ngang trên điện thoại 360px */
+    width: min(62px, calc((100vw - 60px) / 5)); height: min(62px, calc((100vw - 60px) / 5));
     border: 2px solid var(--c-cell-border);
     border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
-    font-size: 26px; font-weight: 700; text-transform: uppercase;
+    font-size: min(26px, 7vw); font-weight: 700; text-transform: uppercase;
     color: var(--c-text);
     transition: border-color 0.1s;
     position: relative;
@@ -237,7 +253,8 @@ const STYLES = `
   .cell.filled { border-color: #6e7681; }
   .cell.active-row { border-color: #6e7681; }
   .cell.correct { background: #1a4d28; border-color: #3fb950; color: #3fb950; }
-  .cell.present { background: #3a2800; border-color: #d29922; color: #d29922; }
+  /* Viền nét đứt: phân biệt "có nhưng sai chỗ" với "đúng chỗ" không chỉ bằng màu (mù màu đỏ-lục) */
+  .cell.present { background: #3a2800; border-color: #d29922; color: #d29922; border-style: dashed; }
   .cell.absent  { background: var(--c-absent); border-color: #3d444d; color: var(--c-absent-text); }
 
   /* ── NOTICE ── */
@@ -256,7 +273,7 @@ const STYLES = `
   .kb { display: flex; flex-direction: column; gap: 7px; }
   .kb-row { display: flex; justify-content: center; gap: 6px; }
   .key {
-    height: 58px; min-width: 38px; padding: 0 6px;
+    height: 58px; min-width: 0; padding: 0 4px;
     border: none; border-radius: 8px; cursor: pointer;
     font-family: 'Space Grotesk', sans-serif; font-size: 13px; font-weight: 600;
     background: var(--c-surface2); color: var(--c-text);
@@ -266,12 +283,18 @@ const STYLES = `
   .key.wide { max-width: 64px; font-size: 11px; }
   .key.correct { background: #1a4d28; color: #3fb950; }
   .key.present { background: #3a2800; color: #d29922; }
-  .key.absent  { background: #161b22; color: #3d444d; }
+  .key.absent  { background: #161b22; color: #7d8590; text-decoration: line-through; }
+  .key svg { display: block; margin: 0 auto; }
+  @media (max-width: 420px) {
+    .kb-row { gap: 4px; }
+    .key { height: 52px; font-size: 14px; }
+    .key.wide { font-size: 11px; }
+  }
 
   /* ── GAME OVER ── */
   .gameover-wrap { padding-top: 32px; min-height: 520px; }
   .go-card { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 16px; padding: 28px 24px; }
-  .go-icon { text-align: center; font-size: 48px; margin-bottom: 12px; }
+  .go-icon { display: flex; justify-content: center; margin-bottom: 12px; color: var(--c-yellow); }
   .go-title { font-size: 28px; font-weight: 700; text-align: center; margin-bottom: 4px; }
   .go-sub { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--c-muted); text-align: center; margin-bottom: 24px; }
   .confetti-bit { position: fixed; z-index: 99; pointer-events: none; will-change: transform, opacity; }
@@ -279,12 +302,19 @@ const STYLES = `
   .lb { margin-bottom: 20px; }
   .lb-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--c-bg); margin-bottom: 6px; border: 1px solid transparent; }
   .lb-row.me { border-color: var(--c-green-dim); }
-  .lb-rank { font-size: 20px; min-width: 30px; }
+  .lb-rank {
+    width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 700;
+    background: var(--c-surface2); color: var(--c-muted);
+  }
+  .lb-rank.r1 { background: #4a3a00; color: #ffd33d; }
+  .lb-rank.r2 { background: #2d333b; color: #d1d9e0; }
+  .lb-rank.r3 { background: #3d2412; color: #e0955a; }
   .lb-name { flex: 1; font-size: 15px; font-weight: 600; }
   .lb-score { font-family: 'JetBrains Mono', monospace; font-size: 15px; color: var(--c-green); font-weight: 600; }
-  .lb-me-tag { font-size: 10px; color: var(--c-muted); font-family: 'JetBrains Mono', monospace; }
+  .lb-me-tag { font-size: 11px; color: var(--c-muted); font-family: 'JetBrains Mono', monospace; }
 
-  .rematch-hint { font-size: 11px; font-family: 'JetBrains Mono', monospace; color: var(--c-yellow); text-align: center; margin-top: 10px; }
+  .rematch-hint { font-size: 12px; font-family: 'JetBrains Mono', monospace; color: var(--c-yellow); text-align: center; margin-top: 10px; }
 
   /* ── TOAST ── */
   .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--c-green); color: #fff; font-family: 'JetBrains Mono', monospace; font-size: 12px; padding: 8px 16px; border-radius: 20px; z-index: 999; animation: toastIn 0.2s ease; pointer-events: none; }
@@ -294,7 +324,7 @@ const STYLES = `
   .dissolved-overlay { position: fixed; inset: 0; background: rgba(13,17,23,0.93); display: flex; align-items: center; justify-content: center; z-index: 100; }
   .dissolved-box { text-align: center; padding: 36px 28px; background: var(--c-surface); border: 1px solid var(--c-red-dim); border-radius: 16px; max-width: 300px; }
   .dissolved-box h2 { font-size: 20px; font-weight: 700; margin: 12px 0 6px; }
-  .dissolved-box p { font-size: 12px; color: var(--c-muted); font-family: 'JetBrains Mono', monospace; margin-bottom: 20px; }
+  .dissolved-box p { font-size: 13px; color: var(--c-muted); font-family: 'JetBrains Mono', monospace; margin-bottom: 20px; }
 
   /* Loading */
   .loading-wrap { padding-top: 60px; text-align: center; color: var(--c-muted); font-family: 'JetBrains Mono', monospace; font-size: 13px; }
@@ -303,14 +333,43 @@ const STYLES = `
 // ── CHANGED: 4 → 6 slots ──────────────────────────────────
 const PLAYER_SLOTS = ["player1","player2","player3","player4","player5","player6"];
 
+const STATE_TEXT = { correct: "đúng vị trí", present: "có trong từ nhưng sai vị trí", absent: "không có trong từ" };
+const NAME_MAX = 40; // khớp database.rules.json
+
+function SpeakerIcon({ muted }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M11 5 6 9H2v6h4l5 4V5z" />
+      {muted ? <path d="m22 9-6 6M16 9l6 6" /> : <><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M19 5a10 10 0 0 1 0 14" /></>}
+    </svg>
+  );
+}
+
+function BackspaceIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M21 5H8l-6 7 6 7h13a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z" /><path d="m17 9-5 6M12 9l5 6" />
+    </svg>
+  );
+}
+
+function TrophyIcon() {
+  return (
+    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" />
+    </svg>
+  );
+}
+
 const KEYBOARD_ROWS = [
   ["Q","W","E","R","T","Y","U","I","O","P"],
   ["A","S","D","F","G","H","J","K","L"],
   ["ENTER","Z","X","C","V","B","N","M","⌫"],
 ];
 
-// ── CHANGED: added 5th & 6th place medals ─────────────────
-const MEDALS = ["🥇","🥈","🥉","4️⃣","5️⃣","6️⃣"];
 
 // ── CHANGED: added av-p5, av-p6 ───────────────────────────
 const AV_CLASSES = ["av-host","av-p2","av-p3","av-p4","av-p5","av-p6"];
@@ -335,14 +394,15 @@ function MuteButton() {
       onKeyDown={event => event.stopPropagation()}
       title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
       aria-label={muted ? "Bật âm thanh" : "Tắt âm thanh"}
+      aria-pressed={muted}
     >
-      {muted ? "OFF" : "ON"}
+      <SpeakerIcon muted={muted} />
     </button>
   );
 }
 
 function spawnWordleConfetti(host, count = 52) {
-  if (!host) return;
+  if (!host || prefersReducedMotion()) return;
   const rect = host.getBoundingClientRect();
   const centerX = rect.left + rect.width / 2;
   const centerY = rect.top + Math.min(rect.height * 0.42, 240);
@@ -373,11 +433,10 @@ function spawnWordleConfetti(host, count = 52) {
 function DissolvedOverlay({ onLeave }) {
   return (
     <div className="dissolved-overlay">
-      <div className="dissolved-box">
-        <div style={{ fontSize: 40 }}>💨</div>
-        <h2>Phòng đã đóng</h2>
-        <p>Một người chơi đã thoát khỏi phòng.</p>
-        <button className="btn btn-primary" onClick={onLeave}>Về trang chủ</button>
+      <div className="dissolved-box" role="alertdialog" aria-modal="true" aria-labelledby="wld-dissolved-title" aria-describedby="wld-dissolved-desc">
+        <h2 id="wld-dissolved-title">Phòng đã đóng</h2>
+        <p id="wld-dissolved-desc">Một người chơi đã thoát khỏi phòng.</p>
+        <button className="btn btn-primary" onClick={onLeave} autoFocus>Về trang chủ</button>
       </div>
     </div>
   );
@@ -387,14 +446,15 @@ function OthersPanel({ myRole, players, wordle }) {
   const others = PLAYER_SLOTS.filter(role => role !== myRole && players?.[role]);
   if (!others.length) return null;
   return (
-    <div className="sidebar-others">
+    <div className="sidebar-others" role="list" aria-label="Tiến độ của người chơi khác">
       {others.map(role => {
         const playerData = wordle?.playerData?.[role];
         const guesses = playerData?.guesses ?? EMPTY_GUESSES;
         const score = playerData?.score ?? 0;
         const wordDone = playerData?.wordDone;
         return (
-          <div className="sidebar-player" key={role}>
+          <div className="sidebar-player" key={role} role="listitem"
+            aria-label={`${players[role]?.name}: ${score} điểm, ${wordDone ? "đã xong từ này" : `đã đoán ${guesses.length}/${MAX_GUESSES} lần`}`}>
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 4 }}>
               <UserAvatar
                 name={players[role]?.name}
@@ -403,8 +463,8 @@ function OthersPanel({ myRole, players, wordle }) {
                 style={{ width: 30, height: 30, fontSize: 12 }}
               />
             </div>
-            <div className="sidebar-player-name">{players[role]?.name}</div>
-            <div className="sidebar-mini-grid">
+            <div className="sidebar-player-name" aria-hidden="true">{players[role]?.name}</div>
+            <div className="sidebar-mini-grid" aria-hidden="true">
               {Array(MAX_GUESSES).fill(null).map((_, rowIndex) => {
                 const guess = guesses[rowIndex];
                 return (
@@ -416,8 +476,8 @@ function OthersPanel({ myRole, players, wordle }) {
                 );
               })}
             </div>
-            <div className="sidebar-score">{score}đ</div>
-            <div className={`sidebar-status ${wordDone ? "done" : "waiting"}`}>
+            <div className="sidebar-score" aria-hidden="true">{score}đ</div>
+            <div className={`sidebar-status ${wordDone ? "done" : "waiting"}`} aria-hidden="true">
               {wordDone ? "✓" : "..."}
             </div>
           </div>
@@ -485,18 +545,10 @@ export default function WordleApp() {
     });
   });
 
-  /* ── Inject CSS ── */
-  useEffect(() => {
-    const id = "wld-styles";
-    if (!document.getElementById(id)) {
-      const el = document.createElement("style");
-      el.id = id; el.textContent = STYLES;
-      document.head.appendChild(el);
-    }
-    return () => document.getElementById(id)?.remove();
-  }, []);
+  useGameStyles("wld-styles", STYLES);
 
   useEffect(() => {
+    if (prefersReducedMotion()) return;
     const logo = appRef.current?.querySelector(".logo-text");
     const cards = appRef.current?.querySelectorAll(".card");
     const animations = [];
@@ -584,7 +636,7 @@ export default function WordleApp() {
     if (previousCount !== null && playerCount > previousCount && (screen === "room" || screen === "game")) {
       playSfx("join");
       const rows = appRef.current?.querySelectorAll(".player-row");
-      if (rows?.length) {
+      if (rows?.length && !prefersReducedMotion()) {
         animate(rows, {
           translateX: [-12, 0],
           opacity: [0.4, 1],
@@ -605,6 +657,7 @@ export default function WordleApp() {
       const firstRound = lastWordStartedAtRef.current === null;
       lastWordStartedAtRef.current = startedAt;
       playSfx(firstRound ? "start" : "round");
+      if (prefersReducedMotion()) return;
 
       const header = appRef.current?.querySelector(".g-top");
       const pips = appRef.current?.querySelectorAll(".word-pip");
@@ -660,7 +713,7 @@ export default function WordleApp() {
       if (left > 0 && left <= 5 && left !== lastTick) {
         lastTick = left;
         playSfx("tick");
-        if (left <= 3 && timerBarRef.current) {
+        if (left <= 3 && timerBarRef.current && !prefersReducedMotion()) {
           animate(timerBarRef.current, {
             scaleY: [1, 1.8, 1],
             opacity: [1, 0.45, 1],
@@ -675,14 +728,14 @@ export default function WordleApp() {
         clearInterval(timerRef.current);
         playSfx("timeout");
         const activeRow = gridRef.current?.querySelector(".g-row.is-active");
-        if (activeRow) {
+        if (activeRow && !prefersReducedMotion()) {
           animate(activeRow, {
             translateX: [0, -9, 9, -5, 5, 0],
             duration: 420,
             ease: "outQuad",
           });
         }
-        setNotice({ text: `⏰ Hết giờ! Đáp án: "${currentAnswer.toUpperCase()}"`, type: "timeout" });
+        setNotice({ text: `Hết giờ! Đáp án: "${currentAnswer.toUpperCase()}"`, type: "timeout" });
         // Mọi client đều xử lý hết giờ (host ngay, người khác dự phòng sau 2s) —
         // trước đây chỉ player1, host thoát là cả phòng kẹt. Transaction chống trùng.
         const key = wordle.wordStartedAt;
@@ -728,7 +781,7 @@ export default function WordleApp() {
     const activeRow = gridRef.current?.querySelector(".g-row.is-active");
     const filledCells = activeRow?.querySelectorAll(".cell.filled");
     const cell = filledCells?.[filledCells.length - 1];
-    if (!cell) return;
+    if (!cell || prefersReducedMotion()) return;
     const animation = animate(cell, {
       scale: [0.72, 1.14, 1],
       duration: 190,
@@ -752,6 +805,11 @@ export default function WordleApp() {
     if (!cells?.length || latestResults.length !== 5) return;
 
     lastGuessAnimationRef.current = { wordIdx, count: guessCount };
+    if (prefersReducedMotion()) {
+      latestResults.forEach((result, index) => playSfx(result, 0.12 + index * 0.1));
+      if (latestResults.every(result => result === "correct")) playSfx("solved", 0.62);
+      return;
+    }
     const flip = animate(cells, {
       rotateX: [0, 90, 90, 0],
       duration: 580,
@@ -786,7 +844,7 @@ export default function WordleApp() {
     setError(message);
     playSfx("invalid");
     const activeRow = gridRef.current?.querySelector(".g-row.is-active");
-    if (activeRow) {
+    if (activeRow && !prefersReducedMotion()) {
       animate(activeRow, {
         translateX: [0, -9, 9, -5, 5, 0],
         duration: 380,
@@ -798,7 +856,7 @@ export default function WordleApp() {
   const handleSubmit = useCallback(async () => {
     if (isValidating || validatingRef.current) return;
     if (currentInput.length !== 5) {
-      showValidationError("Từ phải đủ 5 chữ cái!");
+      showValidationError("Từ phải đủ 5 chữ cái.");
       return;
     }
 
@@ -824,7 +882,7 @@ export default function WordleApp() {
     if (!valid) {
       validatingRef.current = false;
       setIsValidating(false);
-      showValidationError("Từ không hợp lệ!");
+      showValidationError(`"${guess.toUpperCase()}" không có trong từ điển — thử từ khác (không mất lượt).`);
       return;
     }
 
@@ -869,7 +927,16 @@ export default function WordleApp() {
 
   useEffect(() => {
     const fn = e => {
+      // Ctrl+R / Ctrl+C… không phải gõ chữ; đang gõ trong ô nhập (sảnh) thì để ô nhập xử lý
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
       const k = e.key.toUpperCase();
+      if (k === "ENTER") {
+        if (e.repeat) return;
+        // Enter khi một nút đang focus sẽ "bấm" nút đó → vừa gửi vừa gõ thêm chữ. Chặn click mặc định.
+        if (e.target?.classList?.contains("key")) e.preventDefault();
+      }
       if (k === "BACKSPACE") handleKey("⌫");
       else if (k === "ENTER") handleKey("ENTER");
       else if (/^[A-Z]$/.test(k)) handleKey(k);
@@ -881,7 +948,7 @@ export default function WordleApp() {
   /* ── Lobby actions ── */
   async function handleCreate() {
     if (!fieldName.trim()) {
-      showValidationError("Nhập tên của bạn!");
+      showValidationError("Hãy nhập tên của bạn trước khi tạo phòng.");
       return;
     }
     setError("");
@@ -892,11 +959,11 @@ export default function WordleApp() {
 
   async function handleJoin() {
     if (!fieldName.trim()) {
-      showValidationError("Nhập tên của bạn!");
+      showValidationError("Hãy nhập tên của bạn trước khi vào phòng.");
       return;
     }
     if (!inputRoomId.trim()) {
-      showValidationError("Nhập mã phòng!");
+      showValidationError("Hãy nhập mã phòng 6 ký tự mà bạn bè gửi cho bạn.");
       return;
     }
     setError("");
@@ -986,7 +1053,7 @@ export default function WordleApp() {
       playSfx(isWinner ? "win" : "complete");
 
       spawnWordleConfetti(host, isWinner ? 56 : 18);
-      if (!host) return;
+      if (!host || prefersReducedMotion()) return;
 
       const icon = host.querySelector(".go-icon");
       const title = host.querySelector(".go-title");
@@ -1033,28 +1100,32 @@ export default function WordleApp() {
       <MuteButton />
       {dissolved && <DissolvedOverlay onLeave={handleLeave} />}
       <div className="lobby-wrap">
-        <div className="logo"><div className="logo-text">Wor<em>dle</em></div></div>
+        <h1 className="logo"><span className="logo-text" style={{ display: "block" }}>Wor<em>dle</em></span></h1>
         {/* CHANGED: 4 → 6 */}
         <p className="logo-sub">// đoán từ 5 chữ · 2–6 người · realtime</p>
-        <div className="card">
-          <div className="card-title">Tạo phòng mới</div>
-          <input className={`inp${isGoogle ? " inp-locked" : ""}`} placeholder="Tên của bạn" value={fieldName}
-            disabled={isGoogle}
-            onChange={e => setName(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && handleCreate()} />
+        <section className="card" aria-labelledby="wld-create-title">
+          <h2 className="card-title" id="wld-create-title">Tạo phòng mới</h2>
+          <label className="field-label" htmlFor="wld-name-create">Tên của bạn</label>
+          <input id="wld-name-create" className={`inp${isGoogle ? " inp-locked" : ""}`} placeholder="vd: Minh" value={fieldName}
+            disabled={isGoogle} maxLength={NAME_MAX} autoComplete="nickname"
+            onChange={e => { setName(e.target.value); setError(""); }}
+            onKeyDown={e => isSubmitEnter(e) && handleCreate()} />
           <button className="btn btn-primary" onClick={handleCreate}>Tạo phòng →</button>
-        </div>
-        <div className="card">
-          <div className="card-title">Tham gia phòng</div>
-          <input className={`inp${isGoogle ? " inp-locked" : ""}`} placeholder="Tên của bạn" value={fieldName}
-            disabled={isGoogle}
-            onChange={e => setName(e.target.value)} />
-          <input className="inp inp-mono" placeholder="MÃ PHÒNG" value={inputRoomId}
-            onChange={e => setInputRoomId(e.target.value.toUpperCase())}
-            onKeyDown={e => e.key === "Enter" && handleJoin()} />
+        </section>
+        <section className="card" aria-labelledby="wld-join-title">
+          <h2 className="card-title" id="wld-join-title">Tham gia phòng</h2>
+          <label className="field-label" htmlFor="wld-name-join">Tên của bạn</label>
+          <input id="wld-name-join" className={`inp${isGoogle ? " inp-locked" : ""}`} placeholder="vd: Minh" value={fieldName}
+            disabled={isGoogle} maxLength={NAME_MAX} autoComplete="nickname"
+            onChange={e => { setName(e.target.value); setError(""); }} />
+          <label className="field-label" htmlFor="wld-room-join">Mã phòng</label>
+          <input id="wld-room-join" className="inp inp-mono" placeholder="vd: ABC123" value={inputRoomId}
+            maxLength={6} autoComplete="off" autoCapitalize="characters" spellCheck={false}
+            onChange={e => { setInputRoomId(e.target.value.replace(/[^a-z0-9]/gi, "").toUpperCase()); setError(""); }}
+            onKeyDown={e => isSubmitEnter(e) && handleJoin()} />
           <button className="btn btn-secondary" onClick={handleJoin}>Tham gia →</button>
-        </div>
-        {error && <p className="err">{error}</p>}
+        </section>
+        {error && <p className="err" role="alert">{error}</p>}
       </div>
     </div>
   );
@@ -1065,9 +1136,10 @@ export default function WordleApp() {
       <MuteButton />
       {dissolved && <DissolvedOverlay onLeave={handleLeave} />}
       <div className="card" style={{ marginTop: 32 }}>
-        <div className="card-title">Mã phòng</div>
+        <h2 className="card-title">Mã phòng</h2>
         <div className="room-code-wrap">
-          <div className="room-code" onClick={handleCopy}>{roomId}</div>
+          <button type="button" className="room-code" onClick={handleCopy}
+            aria-label={`Mã phòng ${roomId.split("").join(" ")}. Bấm để copy link mời`}>{roomId}</button>
         </div>
         {/* CHANGED: /4 → /6 */}
         <div className="room-hint">nhấn để copy link mời · {playerCount}/6 người</div>
@@ -1082,7 +1154,7 @@ export default function WordleApp() {
                 {p?.name ?? "Chờ..."}
                 {isMe && <span className="p-tag tag-you">bạn</span>}
               </div>
-              <span className={`p-tag ${idx === 0 ? "tag-host" : p ? "tag-join" : "tag-wait"} ${!p && "pulse"}`}>
+              <span className={`p-tag ${idx === 0 ? "tag-host" : p ? "tag-join" : "tag-wait"}${!p ? " pulse" : ""}`}>
                 {idx === 0 ? "host" : p ? "joined" : "waiting"}
               </span>
             </div>
@@ -1098,7 +1170,7 @@ export default function WordleApp() {
         }
         <button className="btn btn-danger" onClick={handleLeave}>Thoát phòng</button>
       </div>
-      {copiedToast && <div className="toast">✓ Đã copy link mời!</div>}
+      {copiedToast && <div className="toast" role="status">✓ Đã copy link mời!</div>}
     </div>
   );
 
@@ -1117,14 +1189,14 @@ export default function WordleApp() {
         {dissolved && <DissolvedOverlay onLeave={handleLeave} />}
         <div className="gameover-wrap" ref={gameoverRef}>
           <div className="go-card">
-            <div className="go-icon">🏆</div>
-            <div className="go-title">Kết quả</div>
+            <div className="go-icon"><TrophyIcon /></div>
+            <h2 className="go-title">Kết quả</h2>
             <div className="go-sub">5 từ · {WORD_TIME_MS / 60000} phút/từ · tối đa {MAX_SCORE_PER_WORD}đ/từ</div>
-            <div className="lb">
+            <ol className="lb" aria-label="Bảng xếp hạng ván này">
               {sorted.map((p, i) => (
-                <div key={p.role} className={`lb-row${p.role === myRole ? " me" : ""}`}>
-                  {/* MEDALS now covers up to index 5 */}
-                  <span className="lb-rank">{MEDALS[i] ?? "—"}</span>
+                <li key={p.role} className={`lb-row${p.role === myRole ? " me" : ""}`}
+                  aria-label={`Hạng ${i + 1}: ${p.name}${p.role === myRole ? " (bạn)" : ""}, ${p.score} điểm`}>
+                  <span className={`lb-rank${i < 3 ? ` r${i + 1}` : ""}`} aria-hidden="true">{i + 1}</span>
                   <UserAvatar
                     name={p.name}
                     avatar={players?.[p.role]?.avatar}
@@ -1136,14 +1208,14 @@ export default function WordleApp() {
                     {p.role === myRole && <span className="lb-me-tag"> (bạn)</span>}
                   </span>
                   <span className="lb-score">{p.score}đ</span>
-                </div>
+                </li>
               ))}
-            </div>
+            </ol>
             <button className="btn btn-primary" onClick={handleRematch} disabled={!!myRematch} style={{ marginBottom: 8 }}>
               {myRematch ? "Đã sẵn sàng ✓" : "Chơi lại"}
             </button>
             <button className="btn btn-danger" onClick={handleLeave}>Về trang chủ</button>
-            {myRematch && <p className="rematch-hint">{rematchCount}/{playerCount} người sẵn sàng...</p>}
+            {myRematch && <p className="rematch-hint" role="status">{rematchCount}/{playerCount} người sẵn sàng...</p>}
           </div>
         </div>
       </div>
@@ -1154,12 +1226,23 @@ export default function WordleApp() {
   if (screen !== "game" || !wordle) return (
     <div className="app" ref={appRef}>
       <MuteButton />
-      <div className="loading-wrap">Đang tải...</div>
+      <div className="loading-wrap" role="status">Đang tải...</div>
     </div>
   );
 
   /* GAME */
   const rows = buildRows();
+  const rowLabel = (row, ri) => {
+    const word = row.cells.map(c => c.ch).join("");
+    if (row.isActive) return `Lượt ${ri + 1}, đang nhập: ${word || "trống"}`;
+    if (!word) return `Lượt ${ri + 1}: trống`;
+    return `Lượt ${ri + 1}: ${word} — ` + row.cells.map(c => `${c.ch} ${STATE_TEXT[c.state] ?? ""}`).join(", ");
+  };
+  const lastGuess = currentGuesses[guessCount - 1];
+  const lastGuessSummary = lastGuess
+    ? `Lượt ${guessCount}: ${lastGuess.word.toUpperCase()}. ` +
+      lastGuess.result.map((r, i) => `${lastGuess.word[i].toUpperCase()} ${STATE_TEXT[r]}`).join(", ")
+    : "";
   const timerPct   = (timeLeft / (WORD_TIME_MS / 1000)) * 100;
   const timerColor = timerPct > 50 ? "#3fb950" : timerPct > 20 ? "#d29922" : "#f85149";
 
@@ -1176,12 +1259,12 @@ export default function WordleApp() {
 
       {/* Header */}
       <div className="g-top">
-        <div className="g-logo">Wor<em>dle</em></div>
+        <h1 className="g-logo">Wor<em>dle</em></h1>
         <div className="g-room">#{roomId}</div>
       </div>
 
       {/* Word progress pips */}
-      <div className="word-nav">
+      <div className="word-nav" aria-hidden="true">
         {Array(5).fill(null).map((_, i) => (
           <div key={i} className={`word-pip ${i < wordIdx ? "done" : i === wordIdx ? "active" : ""}`} />
         ))}
@@ -1195,42 +1278,52 @@ export default function WordleApp() {
         <div className="timer-label">Thời gian</div>
         <div className="timer-secs" style={{ color: timerColor }}>{timeLeft}s</div>
       </div>
-      <div className="timer-bar-wrap">
+      <div className="timer-bar-wrap" aria-hidden="true">
         <div ref={timerBarRef} className="timer-bar" style={{ width: `${timerPct}%`, background: timerColor }} />
       </div>
 
-      {notice && (
-        <div className={`notice-bar notice-${notice.type}`}>{notice.text}</div>
-      )}
+      <div role="status" aria-live="polite">
+        {notice && (
+          <div className={`notice-bar notice-${notice.type}`}>{notice.text}</div>
+        )}
+        {waitingForOthers && (
+          <div className="notice-bar notice-info pulse">Chờ người khác hoàn thành...</div>
+        )}
+      </div>
 
-      {waitingForOthers && (
-        <div className="notice-bar notice-info pulse">⏳ Chờ người khác hoàn thành...</div>
-      )}
+      {/* Đọc kết quả lượt đoán mới nhất cho trình đọc màn hình */}
+      <p className="sr-only" aria-live="polite">{lastGuessSummary}</p>
 
       <div className="grid-wrap">
-        <div className="grid" ref={gridRef}>
+        <div className="grid" ref={gridRef} role="group" aria-label={`Bảng đoán: đã đoán ${guessCount}/${MAX_GUESSES} lần`}>
           {rows.map((row, ri) => (
-            <div key={ri} className={`g-row${row.isActive ? " is-active" : ""}`}>
+            <div key={ri} className={`g-row${row.isActive ? " is-active" : ""}`}
+              role="img" aria-label={rowLabel(row, ri)}>
               {row.cells.map((cell, ci) => (
-                <div key={ci} className={`cell ${cell.state}`}>{cell.ch}</div>
+                <div key={ci} className={`cell ${cell.state}`} aria-hidden="true">{cell.ch}</div>
               ))}
             </div>
           ))}
         </div>
       </div>
 
-      {error && <p className="err" style={{ marginBottom: 10 }}>{error}</p>}
+      {error && <p className="err" role="alert" style={{ marginBottom: 10 }}>{error}</p>}
 
       {!myWordDone && (
-        <div className="kb">
+        <div className="kb" role="group" aria-label="Bàn phím">
           {KEYBOARD_ROWS.map((row, ri) => (
             <div key={ri} className="kb-row">
               {row.map(key => (
                 <button key={key}
+                  type="button"
                   className={`key${key.length > 1 ? " wide" : ""} ${keyColors[key] ?? ""}`}
                   disabled={isValidating && key === "ENTER"}
+                  aria-label={key === "⌫" ? "Xoá chữ" : key === "ENTER" ? "Gửi lượt đoán"
+                    : `${key}${keyColors[key] ? `, ${STATE_TEXT[keyColors[key]]}` : ""}`}
+                  /* không giữ focus sau khi bấm bằng chuột/chạm — tránh Enter bàn phím thật bấm lại nút này */
+                  onMouseDown={e => e.preventDefault()}
                   onClick={() => handleKey(key)}>
-                  {key === "ENTER" && isValidating ? "..." : key}
+                  {key === "⌫" ? <BackspaceIcon /> : key === "ENTER" && isValidating ? "…" : key}
                 </button>
               ))}
             </div>
@@ -1238,7 +1331,7 @@ export default function WordleApp() {
         </div>
       )}
 
-      {copiedToast && <div className="toast">✓ Đã copy!</div>}
+      {copiedToast && <div className="toast" role="status">✓ Đã copy!</div>}
     </div>
   );
 }

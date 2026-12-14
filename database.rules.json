@@ -8,6 +8,22 @@
         "avatar": { ".validate": "newData.isString() && newData.val().length <= 2048" }
       }
     },
+    "leaderboards": {
+      ".read": "auth != null",
+      "$board": {
+        ".validate": "$board.matches(/^neonhop(-[0-9]{4}w[0-9]{2})?$/)",
+        ".indexOn": ["score"],
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren(['name', 'score', 'at']) && (!data.exists() || newData.child('score').val() > data.child('score').val())",
+          "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "avatar": { ".validate": "newData.isString() && newData.val().length <= 2048" },
+          "score": { ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() > 0 && newData.val() <= 9999" },
+          "at": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
     "rooms": {
       "$roomId": {
         ".read": "auth != null",

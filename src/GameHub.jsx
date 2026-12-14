@@ -12,6 +12,7 @@ const GAME_LOADERS = {
   caro: () => import("./Caro/CaroApp"),
   explodingkitten: () => import("./ExplodingKitten/ExplodingKitten"),
   scribble: () => import("./Scribble/ScribbleApp"),
+  neonhop: () => import("./NeonHop/NeonHopApp"),
 };
 const App = lazy(GAME_LOADERS.wordchain);
 const WordleApp = lazy(GAME_LOADERS.wordle);
@@ -19,6 +20,7 @@ const LudoApp = lazy(GAME_LOADERS.ludo);
 const CaroApp = lazy(GAME_LOADERS.caro);
 const ExplodingKitten = lazy(GAME_LOADERS.explodingkitten);
 const ScribbleApp = lazy(GAME_LOADERS.scribble);
+const NeonHopApp = lazy(GAME_LOADERS.neonhop);
 
 /* Tải trước chunk khi hover/focus card để bấm vào gần như mở ngay */
 function preloadGame(id) {
@@ -29,8 +31,7 @@ function preloadGame(id) {
    STYLES
 ───────────────────────────────────────────── */
 const HUB_STYLES = `
-  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Mono:wght@400;700&family=Orbitron:wght@400;500;600;700;800;900&display=swap');
-
+  /* Font được tải trong index.html (preconnect + display=swap) */
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   :root {
@@ -40,7 +41,7 @@ const HUB_STYLES = `
     --border: rgba(255,255,255,0.06);
     --border-hover: rgba(255,255,255,0.12);
     --text: #f2f0ec;
-    --muted: #7a7a92;
+    --muted: #8a8aa2; /* ≥4.5:1 trên cả --ink và --card-bg */
     --dim: #a0a0b4;
     --g1: #00e5a0;
     --g2: #64d96a;
@@ -58,12 +59,14 @@ const HUB_STYLES = `
   .gh-root {
     width: 100%;
     min-height: 100vh;
+    min-height: 100dvh;
     background: var(--ink);
     position: relative;
     overflow: hidden;
   }
 
   .gh-tag-orange { background: rgba(249,115,22,0.1); color: #f97316; border: 1px solid rgba(249,115,22,0.22); }
+  .gh-tag-purple { background: rgba(195,91,255,0.1); color: #c35bff; border: 1px solid rgba(195,91,255,0.25); }
   .gh-tag-yellow { background: rgba(244,196,48,0.08); color: #f4c430; border: 1px solid rgba(244,196,48,0.25); }
 
   /* Scanlines */
@@ -159,6 +162,7 @@ const HUB_STYLES = `
 
   .gh-logo {
     font-family: 'Press Start 2P', cursive;
+    font-weight: 400;
     font-size: 30px;
     letter-spacing: 1px;
     line-height: 1.1;
@@ -228,7 +232,10 @@ const HUB_STYLES = `
   .gh-user-name { font-size: 12px; font-weight: 700; color: var(--text); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gh-user-google { font-size: 10px; color: #7aa7ff; margin-top: 1px; }
   .gh-user-anon { font-size: 10px; color: var(--g2); margin-top: 1px; }
-  .gh-user-cog { font-size: 13px; color: var(--dim); }
+  .gh-user-cog { display: inline-flex; color: var(--dim); }
+  .gh-user-cog.gh-user-google { color: #7aa7ff; }
+  .gh-user-cog.gh-user-anon { color: var(--g2); }
+  .gh-user-chip { min-height: 44px; color: inherit; }
 
   /* ── Marquee strip ── */
   .gh-marquee-wrap {
@@ -275,7 +282,8 @@ const HUB_STYLES = `
   /* ── Section label ── */
   .gh-section-label {
     font-family: 'Press Start 2P', cursive;
-    font-size: 10px;
+    font-size: 11px;
+    font-weight: 400;
     letter-spacing: 1px;
     color: var(--dim);
     text-transform: uppercase;
@@ -298,6 +306,9 @@ const HUB_STYLES = `
     gap: 16px;
     padding-bottom: 40px;
   }
+
+  .gh-grid > [role="listitem"] { display: flex; }
+  .gh-grid > [role="listitem"] > .gh-card { flex: 1; min-width: 0; }
 
   /* ── Game card ── */
   .gh-card {
@@ -386,7 +397,7 @@ const HUB_STYLES = `
 
   .gh-card-num {
     font-family: 'Space Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     color: var(--dim);
     letter-spacing: 2.5px;
     margin-bottom: 5px;
@@ -405,9 +416,9 @@ const HUB_STYLES = `
 
   .gh-card-desc {
     font-family: 'Space Mono', monospace;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--dim);
-    line-height: 1.7;
+    line-height: 1.6;
     margin-bottom: 14px;
   }
 
@@ -419,7 +430,7 @@ const HUB_STYLES = `
 
   .gh-tag {
     font-family: 'Space Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     padding: 3px 10px;
     border-radius: 20px;
     letter-spacing: 0.5px;
@@ -575,6 +586,22 @@ const HUB_STYLES = `
   }
 
   /* ── Scribble thumb ── */
+  /* ── Neon Hop thumb ── */
+  .nhp-thumb { position: relative; z-index: 1; width: 100%; height: 100%; overflow: hidden;
+    background: linear-gradient(#07061a, #2a0f4a 70%, #5a1a6a); }
+  .nhp-sun { position: absolute; right: 14%; bottom: 18%; width: 70px; height: 35px; border-radius: 70px 70px 0 0;
+    background: repeating-linear-gradient(#ffe27a 0 6px, #ff5ad8 6px 7px, #ffe27a 7px 12px); opacity: 0.8; }
+  .nhp-gate { position: absolute; left: 40%; width: 26px; background: #22104a; border: 2px solid #ff5ad8;
+    box-shadow: 0 0 10px #ff5ad8; }
+  .nhp-gate-a { top: 0; border-top: none; }
+  .nhp-gate-b { bottom: 18%; border-bottom: none; }
+  .nhp-orb { position: absolute; left: 20%; top: 44%; width: 20px; height: 20px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff, #7df9ff 40%, #1a8fd8); box-shadow: 0 0 16px #7df9ff, -14px 4px 14px rgba(125,249,255,0.35);
+    animation: nhp-bob 1.4s ease-in-out infinite; }
+  @keyframes nhp-bob { 50% { transform: translateY(-10px); } }
+  .nhp-ground { position: absolute; left: 0; right: 0; bottom: 0; height: 18%; background:
+    repeating-linear-gradient(90deg, transparent 0 18px, rgba(255,90,216,0.5) 18px 19px), #14082a; border-top: 2px solid #ff5ad8; box-shadow: 0 0 10px #ff5ad8; }
+
   .sc-thumb {
     position: relative;
     z-index: 1;
@@ -626,7 +653,7 @@ const HUB_STYLES = `
 
   .gh-footer-copy {
     font-family: 'Space Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     color: var(--muted);
     letter-spacing: 1px;
   }
@@ -680,6 +707,7 @@ const HUB_STYLES = `
     font-size: 12px;
     font-weight: 700;
     padding: 5px 13px;
+    min-height: 40px;
     cursor: pointer;
     transition: border-color 0.15s, background 0.15s;
     letter-spacing: 0.3px;
@@ -709,12 +737,66 @@ const HUB_STYLES = `
     justify-content: safe center;
   }
 
+  /* ── Accessibility & interaction ── */
+  .gh-sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .gh-root :focus-visible {
+    outline: 2px solid var(--g1);
+    outline-offset: 3px;
+  }
+  .gh-card.available:focus-visible {
+    outline: 2px solid var(--card-accent, var(--g1));
+    outline-offset: 3px;
+    border-color: var(--card-accent, var(--g1));
+  }
+  .gh-card.available:focus-visible .gh-card-overlay { opacity: 1; }
+  .gh-card.available:focus-visible .gh-play-pill { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  .gh-card.available:active { transform: translateY(-3px) scale(0.985); transition-duration: 0.08s; }
+  .gh-back-btn:active, .gh-user-chip:active { transform: scale(0.97); }
+  .gh-marquee-wrap:hover .gh-marquee-inner { animation-play-state: paused; }
+
+  /* Thiết bị cảm ứng không có hover: luôn hiện nút "Chơi ngay" để người chơi biết thẻ bấm được */
+  @media (hover: none) {
+    .gh-play-pill { opacity: 1; transform: translateX(-50%) translateY(0) scale(0.92); }
+    .gh-card.available:hover { transform: none; box-shadow: none; border-color: var(--border); }
+  }
+  @media (pointer: coarse) {
+    .gh-back-btn { min-height: 44px; padding: 5px 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gh-root *, .gh-root *::before, .gh-root *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+    .gh-marquee-inner { animation: none !important; }
+    .gh-card.available:hover, .gh-card.available:active { transform: none; }
+  }
+
   @media (max-width: 640px) {
-    .gh-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .gh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .gh-thumb { height: 120px; }
     .gh-logo  { font-size: 20px; }
   }
+  @media (max-width: 400px) {
+    .gh-content { padding: 0 14px; }
+    .gh-logo  { font-size: 17px; }
+    .gh-card-body { padding: 12px 12px 14px; }
+    .gh-card-title { font-size: 15px; }
+  }
 `;
+
+/* Chèn CSS ngay khi module được nạp — trước lần render đầu tiên,
+   nên trang không bao giờ hiện ra ở trạng thái chưa có style. */
+if (typeof document !== "undefined" && !document.getElementById("gh-styles-v2")) {
+  const el = document.createElement("style");
+  el.id = "gh-styles-v2";
+  el.textContent = HUB_STYLES;
+  document.head.appendChild(el);
+}
 
 /* ─────────────────────────────────────────────
    DATA
@@ -780,10 +862,20 @@ const GAMES = [
     tagClass: "gh-tag-yellow",
     thumb: "scribble",
   },
+  {
+    id: "neonhop",
+    num: "07 / ARCADE",
+    title: "Neon Hop",
+    desc: "Chạm để bay qua cổng neon · đua top BXH",
+    players: "1",
+    accent: "#c35bff",
+    tagClass: "gh-tag-purple",
+    thumb: "neonhop",
+  },
 ];
 
-const GAME_COMPONENTS = { wordchain: App, wordle: WordleApp, ludo: LudoApp, caro: CaroApp, explodingkitten: ExplodingKitten, scribble: ScribbleApp };
-const GAME_NAMES = { wordchain: "Word Chain", wordle: "Wordle", ludo: "Cờ Cá Ngựa", caro: "Cờ Caro", explodingkitten: "Exploding Kitten", scribble: "Scribble It" };
+const GAME_COMPONENTS = { wordchain: App, wordle: WordleApp, ludo: LudoApp, caro: CaroApp, explodingkitten: ExplodingKitten, scribble: ScribbleApp, neonhop: NeonHopApp };
+const GAME_NAMES = { wordchain: "Word Chain", wordle: "Wordle", ludo: "Cờ Cá Ngựa", caro: "Cờ Caro", explodingkitten: "Exploding Kitten", scribble: "Scribble It", neonhop: "Neon Hop" };
 
 /* ── Resume game đang mở sau khi F5 ── */
 const ACTIVE_GAME_KEY = "gh_active_game";
@@ -823,6 +915,7 @@ const MARQUEE_ITEMS = [
   { label: "CỜ CARO — LIVE", color: "#e8503a", live: true },
   { label: "EXPLODING KITTEN — LIVE", color: "#f97316", live: true },
   { label: "SCRIBBLE IT — LIVE", color: "#f4c430", live: true },
+  { label: "NEON HOP — BXH TUẦN", color: "#c35bff", live: true },
 ];
 
 /* ──────────────────────────────────��──────────
@@ -991,6 +1084,20 @@ function ScribbleThumb() {
   );
 }
 
+function NeonHopThumb() {
+  return (
+    <div className="nhp-thumb">
+      <div className="nhp-sun" />
+      <div className="nhp-gate nhp-gate-a" style={{ height: "34%" }} />
+      <div className="nhp-gate nhp-gate-b" style={{ height: "30%" }} />
+      <div className="nhp-gate nhp-gate-a" style={{ height: "22%", left: "72%" }} />
+      <div className="nhp-gate nhp-gate-b" style={{ height: "42%", left: "72%" }} />
+      <div className="nhp-orb" />
+      <div className="nhp-ground" />
+    </div>
+  );
+}
+
 /* ─────────────────────────────────────────────
    GAME CARD
 ───────────────────────────────────────────── */
@@ -1005,11 +1112,16 @@ function GameCard({ game, onPlay }) {
       onTouchStart={() => preloadGame(game.id)}
       role="button"
       tabIndex={0}
-      onKeyDown={(e) => e.key === "Enter" && onPlay(game.id)}
-      aria-label={`Chơi ${game.title}`}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onPlay(game.id);
+        }
+      }}
+      aria-label={`Chơi ${game.title} — ${game.desc}, ${game.players} người`}
     >
-      {/* Thumbnail */}
-      <div className="gh-thumb">
+      {/* Thumbnail (trang trí) */}
+      <div className="gh-thumb" aria-hidden="true">
         <div
           className="gh-thumb-glow"
           style={{
@@ -1025,6 +1137,7 @@ function GameCard({ game, onPlay }) {
         {game.thumb === "caro" && <CaroThumb />}
         {game.thumb === "explodingkitten" && <ExplodingKittenThumb />}
         {game.thumb === "scribble" && <ScribbleThumb />}
+        {game.thumb === "neonhop" && <NeonHopThumb />}
 
         <div className="gh-play-pill">▶ Chơi ngay</div>
       </div>
@@ -1032,7 +1145,7 @@ function GameCard({ game, onPlay }) {
       {/* Body */}
       <div className="gh-card-body">
         <div className="gh-card-num">{game.num}</div>
-        <div className="gh-card-title">{game.title}</div>
+        <h3 className="gh-card-title">{game.title}</h3>
         <div className="gh-card-desc">{game.desc}</div>
         <div className="gh-card-footer">
           <span className={`gh-tag ${game.tagClass}`}>
@@ -1055,7 +1168,7 @@ function GameCard({ game, onPlay }) {
 function Marquee() {
   const doubled = [...MARQUEE_ITEMS, ...MARQUEE_ITEMS];
   return (
-    <div className="gh-marquee-wrap">
+    <div className="gh-marquee-wrap" aria-hidden="true">
       <div className="gh-marquee-inner">
         {doubled.map((item, i) => (
           <span className="gh-marquee-item" key={i}>
@@ -1074,13 +1187,23 @@ function Marquee() {
   );
 }
 
+function SettingsIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" focusable="false">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  );
+}
+
 /* ─────────────────────────────────────────────
    LOADING (khi đang tải chunk game)
 ───────────────────────────────────────────── */
 function GameLoading({ accent }) {
   return (
-    <div className="gh-loading">
-      <div className="gh-loading-bar">
+    <div className="gh-loading" role="status" aria-label="Đang tải game">
+      <div className="gh-loading-bar" aria-hidden="true">
         <div className="gh-loading-fill" style={{ background: accent, boxShadow: `0 0 12px ${accent}` }} />
       </div>
       <div className="gh-loading-text">LOADING...</div>
@@ -1124,18 +1247,6 @@ export default function GameHub() {
   const handlePlay = (id) => navigate(gamePath(id));
   const handleBackToHub = () => navigate("/");
 
-  /* Inject styles once */
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const id = "gh-styles-v2";
-    if (!document.getElementById(id)) {
-      const el = document.createElement("style");
-      el.id = id;
-      el.textContent = HUB_STYLES;
-      document.head.appendChild(el);
-    }
-  }, []);
-
   /* ── Active game view ── */
   if (activeGame && GAME_COMPONENTS[activeGame]) {
     const GameComponent = GAME_COMPONENTS[activeGame];
@@ -1143,21 +1254,22 @@ export default function GameHub() {
     return (
       <div className="gh-root">
         <div className="gh-back-bar">
-          <button className="gh-back-btn" onClick={handleBackToHub}>
-            ← Hub
+          <button className="gh-back-btn" onClick={handleBackToHub} aria-label="Về trang chọn game">
+            <span aria-hidden="true">←</span> Hub
           </button>
-          <span className="gh-back-sep">/</span>
+          <span className="gh-back-sep" aria-hidden="true">/</span>
           <span className="gh-back-name">{GAME_NAMES[activeGame]}</span>
           <div
+            aria-hidden="true"
             className="gh-back-dot"
             style={{ background: accent, boxShadow: `0 0 8px ${accent}` }}
           />
         </div>
-        <div className="gh-game-body">
+        <main className="gh-game-body" aria-label={GAME_NAMES[activeGame]}>
           <Suspense fallback={<GameLoading accent={accent} />}>
             <GameComponent />
           </Suspense>
-        </div>
+        </main>
       </div>
     );
   }
@@ -1166,9 +1278,9 @@ export default function GameHub() {
   return (
     <div className="gh-root">
       {/* Ambient glows */}
-      <div className="gh-blob gh-blob-1" />
-      <div className="gh-blob gh-blob-2" />
-      <div className="gh-blob gh-blob-3" />
+      <div className="gh-blob gh-blob-1" aria-hidden="true" />
+      <div className="gh-blob gh-blob-2" aria-hidden="true" />
+      <div className="gh-blob gh-blob-3" aria-hidden="true" />
 
       <div className="gh-content">
         {/* Header */}
@@ -1176,23 +1288,30 @@ export default function GameHub() {
           <div className="gh-logo-wrap">
             <img
               src="/none.png"
-              alt="MINIGAMES Logo"
+              alt=""
+              width="40"
+              height="40"
               className="gh-logo-image"
             />
-            <div className="gh-logo">
+            <h1 className="gh-logo">
               PIXEL ARENA
-              <span className="gh-logo-dot" />
-            </div>
+              <span className="gh-logo-dot" aria-hidden="true" />
+            </h1>
             <span className="gh-beta">BETA</span>
           </div>
           <div className="gh-header-tagline" style={{ display: "flex", alignItems: "center", gap: 12, paddingBottom: 2 }}>
             <span>Chọn game · mời bạn bè · chơi thôi</span>
             {!initializing && (
-              <button className="gh-user-chip" onClick={() => setShowSettings(true)}>
+              <button
+                className="gh-user-chip"
+                onClick={() => setShowSettings(true)}
+                aria-haspopup="dialog"
+                aria-label={`Cài đặt tài khoản: ${displayName || "Ẩn danh"}${isGoogle ? " (Google)" : " (ẩn danh)"}`}
+              >
                 <UserAvatar name={displayName} avatar={avatar} className="gh-user-avatar" />
                 <span className="gh-user-name">{displayName || "Ẩn danh"}</span>
-                <span className={`gh-user-cog ${isGoogle ? "gh-user-google" : "gh-user-anon"}`}>
-                  {isGoogle ? "⬢" : "⚙"}
+                <span className={`gh-user-cog ${isGoogle ? "gh-user-google" : "gh-user-anon"}`} aria-hidden="true">
+                  <SettingsIcon />
                 </span>
               </button>
             )}
@@ -1203,14 +1322,14 @@ export default function GameHub() {
       {/* Marquee (full-width, outside content padding) */}
       <Marquee />
 
-      <div className="gh-content">
+      <main className="gh-content">
         {/* Section label */}
-        <div className="gh-section-label">Select game</div>
+        <h2 className="gh-section-label">Select game</h2>
 
         {/* Cards */}
-        <div className="gh-grid">
+        <div className="gh-grid" role="list">
           {GAMES.map(g => (
-            <GameCard key={g.id} game={g} onPlay={handlePlay} />
+            <div role="listitem" key={g.id}><GameCard game={g} onPlay={handlePlay} /></div>
           ))}
         </div>
 
@@ -1226,7 +1345,7 @@ export default function GameHub() {
             <div className="gh-fdot" style={{ background: "#e8503a", opacity: 1 }} />
           </div>
         </footer>
-      </div>
+      </main>
 
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
     </div>

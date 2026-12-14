@@ -10,13 +10,15 @@ import { ref, onValue, onDisconnect, update } from "firebase/database";
 import { db, serverNow } from "../firebase";
 import { useAuth } from "../auth/AuthContext";
 import UserAvatar from "../components/UserAvatar";
+import { loadFonts, useGameStyles, isSubmitEnter, seeded } from "../shared/gameUi";
+
+loadFonts("https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap");
 
 /* Người đang tới lượt không tự xử lý hết giờ (rớt mạng / tab treo) → đối thủ xử lý thay */
 const TIMEOUT_BACKUP_MS = 3000;
 
 /* ─── STYLES ─────────────────────────────────────────────────────────────── */
 const STYLES = `
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap');
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
   --bg:#0e0e12;--surface:#161620;--surface2:#1c1c28;--border:#2a2a3a;
@@ -37,10 +39,11 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 .c-logo-sub{font-family:'Space Mono',monospace;font-size:13px;color:var(--dim);letter-spacing:1px;text-align:center;margin-bottom:36px;}
 
 .c-card{background:linear-gradient(180deg,var(--surface),#13131c);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);}
+.c-field-label{display:block;font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);margin:0 0 6px 2px;}
 .c-card-title{font-size:12px;font-weight:600;color:var(--dim);letter-spacing:2px;text-transform:uppercase;margin-bottom:16px;}
 
 .c-inp{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);
-  color:var(--text);font-family:'Orbitron',sans-serif;font-size:14px;padding:11px 14px;
+  color:var(--text);font-family:'Orbitron',sans-serif;font-size:14px;padding:11px 14px;min-height:46px;
   outline:none;transition:border-color .15s;margin-bottom:10px;display:block;}
 .c-inp:focus{border-color:var(--x);}
 .c-inp::placeholder{color:var(--muted);}
@@ -49,18 +52,23 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 
 .mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;}
 .mode-card{background:var(--bg);border:2px solid var(--border);border-radius:var(--radius-sm);
-  padding:14px 12px;cursor:pointer;transition:all .2s;text-align:left;}
+  padding:14px 12px;cursor:pointer;transition:border-color .2s,background .2s;text-align:left;
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;
+  color:var(--text);font:inherit;width:100%;position:relative;}
+.mode-card[aria-checked="true"]::after{content:'';position:absolute;top:10px;right:10px;width:10px;height:10px;
+  border-radius:50%;background:currentColor;box-shadow:0 0 0 3px rgba(255,255,255,.12);}
+.mode-card.sel-free::after{color:var(--x);} .mode-card.sel-block::after{color:var(--o);}
 .mode-card:hover{border-color:var(--dim);}
 .mode-card.sel-free{border-color:var(--x);background:var(--x-dim);}
 .mode-card.sel-block{border-color:var(--o);background:var(--o-dim);}
 .mode-card-title{font-size:14px;font-weight:700;margin-bottom:4px;}
-.mode-card-desc{font-family:'Space Mono',monospace;font-size:11px;color:var(--dim);line-height:1.6;}
-.mode-tag{display:inline-block;font-family:'Space Mono',monospace;font-size:10px;
+.mode-card-desc{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);line-height:1.6;}
+.mode-tag{display:inline-block;font-family:'Space Mono',monospace;font-size:11px;
   padding:2px 8px;border-radius:20px;margin-bottom:6px;letter-spacing:.5px;}
 .mode-tag-free{background:var(--x-dim);color:var(--x);border:1px solid var(--x-mid);}
 .mode-tag-block{background:var(--o-dim);color:var(--o);border:1px solid var(--o-mid);}
 
-.c-btn{display:block;width:100%;padding:13px 16px;border-radius:var(--radius-sm);border:none;
+.c-btn{display:block;width:100%;padding:13px 16px;min-height:46px;border-radius:var(--radius-sm);border:none;
   cursor:pointer;font-family:'Orbitron',sans-serif;font-size:14px;font-weight:700;
   transition:opacity .15s,transform .1s;text-align:center;}
 .c-btn:active{transform:scale(.98);}
@@ -71,10 +79,11 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 .c-btn-sec:hover:not(:disabled){background:var(--surface);}
 .c-btn-danger{background:transparent;color:var(--red);border:1px solid var(--red-dim);margin-top:8px;}
 .c-btn-danger:hover:not(:disabled){background:var(--red-dim);}
-.c-err{color:var(--red);font-size:12px;font-family:'Space Mono',monospace;margin-top:8px;text-align:center;}
+.c-err{color:#ff7070;font-size:13px;font-family:'Space Mono',monospace;margin-top:8px;text-align:center;}
 
 .room-code-wrap{text-align:center;padding:6px 0 2px;}
-.room-code{font-family:'Space Mono',monospace;font-size:44px;font-weight:700;
+.room-code{background:none;border:none;border-radius:10px;padding:2px 8px;
+  font-family:'Space Mono',monospace;font-size:44px;font-weight:700;
   letter-spacing:10px;color:var(--x);cursor:pointer;transition:opacity .15s,text-shadow .2s;
   text-shadow:0 0 24px rgba(232,80,58,.45);}
 .room-code:hover{opacity:.85;text-shadow:0 0 32px rgba(232,80,58,.7);}
@@ -101,7 +110,7 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 .tag-host{background:var(--x-dim);color:var(--x);}
 .tag-join{background:var(--o-dim);color:var(--o);}
 .tag-wait{background:var(--surface2);color:var(--dim);}
-.tag-you{background:var(--surface2);color:var(--dim);font-size:10px;margin-left:4px;padding:2px 6px;}
+.tag-you{background:var(--surface2);color:var(--dim);font-size:11px;margin-left:4px;padding:2px 6px;}
 .sym-badge{font-family:'Space Mono',monospace;font-size:13px;margin-left:6px;font-weight:700;}
 .sym-x{color:var(--x);}
 .sym-o{color:var(--o);}
@@ -113,7 +122,7 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 .g-room{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);}
 
 /* ── Turn bar ── */
-.turn-bar{display:flex;align-items:center;justify-content:space-between;
+.turn-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
   background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);
   padding:10px 16px;margin-bottom:12px;gap:10px;}
 .turn-indicator{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;flex:1;min-width:0;}
@@ -158,17 +167,17 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 .caro-status-slot{min-height:46px;display:flex;align-items:center;justify-content:center;margin-bottom:4px;}
 
 /* ── Undo bar ── */
-.undo-bar{display:flex;align-items:center;justify-content:space-between;
+.undo-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
   background:var(--gold-dim);border:1px solid var(--gold);border-radius:var(--radius-sm);
   padding:8px 14px;gap:10px;width:100%;
   animation:undoPop .2s cubic-bezier(.2,.8,.3,1) both;}
 @keyframes undoPop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
 .undo-bar-text{font-family:'Space Mono',monospace;font-size:12px;color:var(--gold);flex:1;}
 .undo-btns{display:flex;gap:8px;flex-shrink:0;}
-.undo-btn{padding:6px 16px;border-radius:6px;border:none;cursor:pointer;
-  font-family:'Orbitron',sans-serif;font-size:11px;font-weight:700;transition:opacity .15s;}
+.undo-btn{padding:6px 16px;min-height:40px;border-radius:8px;border:none;cursor:pointer;
+  font-family:'Orbitron',sans-serif;font-size:12px;font-weight:700;transition:opacity .15s;}
 .undo-btn:active{transform:scale(.96);}
-.undo-btn-yes{background:var(--green);color:#fff;}
+.undo-btn-yes{background:var(--green);color:#04210f;}
 .undo-btn-yes:hover{opacity:.85;}
 .undo-btn-no{background:transparent;color:var(--red);border:1px solid var(--red-dim);}
 .undo-btn-no:hover{background:var(--red-dim);}
@@ -178,7 +187,7 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
   background:var(--gold-dim);border:1px solid rgba(240,192,64,.3);max-width:100%;}
 
 .c-btn-undo{background:transparent;color:var(--dim);border:1px solid var(--border);
-  font-size:12px;padding:8px 16px;}
+  font-size:12px;padding:8px 16px;min-height:40px;width:auto;}
 .c-btn-undo:hover:not(:disabled){background:var(--surface);color:var(--text);border-color:var(--gold);}
 
 /* ── Board ── */
@@ -192,13 +201,13 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
   border-radius:var(--radius-sm);overflow:hidden;user-select:none;
 }
 @media(max-width:680px){.caro-board{--csz:24px;}}
-@media(max-width:480px){.caro-board{--csz:19px;}}
-@media(max-width:380px){.caro-board{--csz:16px;}}
+/* Điện thoại: ô co vừa khít bề ngang (19 ô + 18 khe + lề) */
+@media(max-width:480px){.caro-board{--csz:calc((100vw - 52px) / 19);}}
 
 .cc{
   width:var(--csz);height:var(--csz);background:var(--surface);
   display:flex;align-items:center;justify-content:center;
-  cursor:pointer;
+  cursor:pointer;border:none;padding:0;color:inherit;border-radius:0;
   font-size:calc(var(--csz) * .52);font-weight:800;
   font-family:'Space Mono',monospace;
   position:relative;
@@ -209,6 +218,11 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 .cc.cx:hover,.cc.co:hover{background:var(--surface);}
 .cc.clast{background:#23233a;box-shadow:inset 0 0 0 1px rgba(240,192,64,.35);}
 .cc.cnodrop{cursor:not-allowed;}
+.cc:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;z-index:3;}
+/* Ô đang chọn (màn cảm ứng: chạm lần 1 để chọn, chạm lần 2 để đặt) */
+.cc.cpending{background:var(--green-dim);box-shadow:inset 0 0 0 2px var(--green);z-index:2;}
+.cc.cpending .mark{opacity:.55;}
+.board-hint{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);text-align:center;margin:-8px 0 12px;}
 @keyframes cplaceX{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
 @keyframes cplaceO{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}}
 .cc.canx{animation:cplaceX .2s cubic-bezier(.2,.8,.3,1) both;}
@@ -245,14 +259,16 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 
 .gameover-wrap{padding-top:28px;}
 .go-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:28px 24px;}
-.go-icon{text-align:center;font-size:52px;margin-bottom:12px;}
+.go-icon{display:flex;justify-content:center;margin-bottom:12px;}
 .go-title{font-size:30px;font-weight:800;text-align:center;margin-bottom:4px;letter-spacing:-1px;}
 .go-sub{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);text-align:center;margin-bottom:24px;}
 .lb{margin-bottom:20px;}
 .lb-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--radius-sm);
   background:var(--bg);margin-bottom:6px;border:1px solid transparent;}
 .lb-row.lbme{border-color:var(--green-dim);}
-.lb-rank{font-size:22px;min-width:32px;}
+.lb-rank{width:30px;height:30px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;
+  font-family:'Space Mono',monospace;font-size:13px;font-weight:700;background:var(--surface2);color:var(--dim);}
+.lb-rank.r1{background:var(--gold-dim);color:var(--gold);}
 .lb-name{flex:1;font-size:15px;font-weight:700;}
 .lb-score{font-family:'Space Mono',monospace;font-size:14px;font-weight:600;}
 .lb-score-x{color:var(--x);}
@@ -282,7 +298,84 @@ body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);mi
 `;
 
 const SYM = { X: "✕", O: "○" };
-const MEDALS = ["🥇", "🥈"];
+const NAME_MAX = 40; // khớp database.rules.json
+const CONFETTI_COLORS = ["#e8503a", "#4a9eff", "#3ecf6e", "#f0c040", "#ff5a5a"];
+const IS_COARSE = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+
+/* Các component dưới đây từng nằm TRONG CaroApp → bị tạo lại mỗi 500ms theo
+   đồng hồ, React gỡ/gắn lại DOM: pháo giấy nhảy chỗ liên tục, vòng giờ mất transition. */
+function DissolvedOverlay({ onLeave }) {
+    return (
+        <div className="dissolved-overlay">
+            <div className="dissolved-box" role="alertdialog" aria-modal="true"
+                aria-labelledby="caro-dissolved-title" aria-describedby="caro-dissolved-desc">
+                <h2 id="caro-dissolved-title">Phòng đã đóng</h2>
+                <p id="caro-dissolved-desc">Người chơi kia đã thoát.</p>
+                <button className="c-btn c-btn-x" onClick={onLeave} autoFocus>Về trang chủ</button>
+            </div>
+        </div>
+    );
+}
+
+function Confetti() {
+    return (
+        <div className="caro-confetti" aria-hidden="true">
+            {Array.from({ length: 70 }).map((_, i) => (
+                <i key={i} style={{
+                    left: `${seeded(i, 1) * 100}%`,
+                    background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+                    animationDuration: `${1.8 + seeded(i, 2) * 1.8}s`,
+                    animationDelay: `${seeded(i, 3) * 0.6}s`,
+                }} />
+            ))}
+        </div>
+    );
+}
+
+function TimerRing({ timeLeft, isMine }) {
+    const danger = timeLeft <= 10;
+    const pct = (timeLeft / TURN_SECONDS) * 100;
+    const C = 100;
+    const dash = (pct / 100) * C;
+    const stroke = danger ? "var(--red)" : isMine ? "var(--green)" : "var(--dim)";
+
+    return (
+        <div className={`timer-ring${isMine ? " timer-mine" : ""}${danger ? " timer-danger" : ""}`}
+            role="timer" aria-label={`Còn ${timeLeft} giây`}>
+            <svg viewBox="0 0 36 36" style={{ transform: "rotate(-90deg)" }} aria-hidden="true">
+                <circle className="timer-bar-bg" cx="18" cy="18" r="15.9"
+                    fill="none" stroke="var(--border)" strokeWidth="3" />
+                <circle className={`timer-bar-fg${danger ? " timer-danger-pulse" : ""}`}
+                    cx="18" cy="18" r="15.9"
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth="3"
+                    strokeDasharray={`${dash} ${C}`}
+                    strokeDashoffset="0"
+                    strokeLinecap="round"
+                />
+            </svg>
+            <span className="timer-num" aria-hidden="true">{timeLeft}</span>
+        </div>
+    );
+}
+
+function ResultIcon({ kind }) {
+    const common = { width: 60, height: 60, viewBox: "0 0 24 24", fill: "none", strokeWidth: 1.8,
+        strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, focusable: false };
+    if (kind === "win") return (
+        <svg {...common} stroke="var(--gold)"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg>
+    );
+    if (kind === "draw") return (
+        <svg {...common} stroke="var(--gold)"><path d="M4 9h16M4 15h16" /></svg>
+    );
+    return (
+        <svg {...common} stroke="var(--red)"><circle cx="12" cy="12" r="9" /><path d="M8.5 16c1-1.3 2.2-2 3.5-2s2.5.7 3.5 2M9 9.5h.01M15 9.5h.01" /></svg>
+    );
+}
+
+const cellLabel = (r, c, val, extra = "") =>
+    `Hàng ${r + 1}, cột ${c + 1}: ${val === "X" ? "X" : val === "O" ? "O" : "trống"}${extra}`;
 
 function isCellEmpty(val) {
     return val === null || val === undefined || val === 0 || val === false || val === "";
@@ -335,21 +428,17 @@ export default function CaroApp() {
     const [showResult, setShowResult] = useState(false);
     const [timeLeft, setTimeLeft] = useState(TURN_SECONDS);
     const timerRef = useRef(null);
+    const boardRef = useRef(null);
+    /* Ô có tabIndex=0 trên bàn cờ (roving tabindex) — mũi tên để di chuyển */
+    const [cursor, setCursor] = useState(() => Math.floor(19 * 19 / 2));
+    /* Màn cảm ứng: ô đã chọn ở lần chạm thứ nhất (chỉ có hiệu lực trong đúng lượt đó) */
+    const [pending, setPending] = useState(null);
 
     /* ── Display name is driven by auth: Google users are locked to their
         account name; anonymous users can still type their own. ── */
     const fieldName = name || displayName;
 
-    /* ── CSS inject ── */
-    useEffect(() => {
-        const id = "caro-v3-styles";
-        if (!document.getElementById(id)) {
-            const el = document.createElement("style");
-            el.id = id; el.textContent = STYLES;
-            document.head.appendChild(el);
-        }
-        return () => document.getElementById(id)?.remove();
-    }, []);
+    useGameStyles("caro-v3-styles", STYLES);
 
     /* ── Presence ── */
     useEffect(() => {
@@ -457,9 +546,34 @@ export default function CaroApp() {
         const idx = cellIdx(row, col);
         const board = caro.board ?? [];
         if (!isCellEmpty(board[idx])) return;
+        setCursor(idx);
+        /* Ô cờ trên điện thoại chỉ ~17px — chạm lần 1 để chọn, chạm lại đúng ô đó mới đặt quân,
+           tránh đặt nhầm do ngón tay to hơn ô */
+        if (IS_COARSE && !(pending?.idx === idx && pending?.turnKey === turnKey)) {
+            setPending({ idx, turnKey });
+            return;
+        }
+        setPending(null);
         setAnimCell({ idx, sym: mySym });
         setTimeout(() => setAnimCell(null), 280);
         await makeMove(roomId, myRole, row, col);
+    }
+
+    function handleBoardKey(e) {
+        const moves = { ArrowUp: -BOARD_SIZE, ArrowDown: BOARD_SIZE, ArrowLeft: -1, ArrowRight: 1 };
+        let next;
+        if (e.key in moves) {
+            const c = cursor % BOARD_SIZE;
+            if (e.key === "ArrowLeft" && c === 0) return;
+            if (e.key === "ArrowRight" && c === BOARD_SIZE - 1) return;
+            next = cursor + moves[e.key];
+            if (next < 0 || next >= BOARD_SIZE * BOARD_SIZE) return;
+        } else if (e.key === "Home") next = cursor - (cursor % BOARD_SIZE);
+        else if (e.key === "End") next = cursor - (cursor % BOARD_SIZE) + BOARD_SIZE - 1;
+        else return;
+        e.preventDefault();
+        setCursor(next);
+        boardRef.current?.querySelector(`[data-idx="${next}"]`)?.focus();
     }
 
     /* ── Undo handlers ── */
@@ -474,15 +588,15 @@ export default function CaroApp() {
 
     /* ── Lobby actions ── */
     async function handleCreate() {
-        if (!fieldName.trim()) return setError("Nhập tên của bạn!");
+        if (!fieldName.trim()) return setError("Hãy nhập tên của bạn trước khi tạo phòng.");
         setError("");
         const id = await createCaroRoom(fieldName.trim(), mode, { avatar });
         setRoomId(id); setMyRole("player1"); setScreen("room");
     }
 
     async function handleJoin() {
-        if (!fieldName.trim()) return setError("Nhập tên của bạn!");
-        if (!inputRoom.trim()) return setError("Nhập mã phòng!");
+        if (!fieldName.trim()) return setError("Hãy nhập tên của bạn trước khi vào phòng.");
+        if (!inputRoom.trim()) return setError("Hãy nhập mã phòng 6 ký tự mà bạn bè gửi cho bạn.");
         setError("");
         try {
             const slot = await joinCaroRoom(inputRoom.toUpperCase(), fieldName.trim(), { avatar });
@@ -514,110 +628,69 @@ export default function CaroApp() {
         setTimeout(() => setCopiedToast(false), 1800);
     }
 
-    /* ── Sub-components ── */
-    function DissolvedOverlay() {
-        return (
-            <div className="dissolved-overlay">
-                <div className="dissolved-box">
-                    <div style={{ fontSize: 42 }}>💨</div>
-                    <h2>Phòng đã đóng</h2>
-                    <p>Người chơi kia đã thoát.</p>
-                    <button className="c-btn c-btn-x" onClick={handleLeave}>Về trang chủ</button>
-                </div>
-            </div>
-        );
-    }
-
-    function Confetti() {
-        const colors = ["#e8503a", "#4a9eff", "#3ecf6e", "#f0c040", "#ff5a5a"];
-        const pieces = Array.from({ length: 70 });
-        return (
-            <div className="caro-confetti" aria-hidden="true">
-                {pieces.map((_, i) => (
-                    <i key={i} style={{
-                        left: `${Math.random() * 100}%`,
-                        background: colors[i % colors.length],
-                        animationDuration: `${1.8 + Math.random() * 1.8}s`,
-                        animationDelay: `${Math.random() * 0.6}s`,
-                    }} />
-                ))}
-            </div>
-        );
-    }
-
-    function TimerRing({ timeLeft, isMine }) {
-        const danger = timeLeft <= 10;
-        const pct = (timeLeft / TURN_SECONDS) * 100;
-        const C = 100;
-        const dash = (pct / 100) * C;
-        const stroke = danger ? "var(--red)" : isMine ? "var(--green)" : "var(--dim)";
-
-        return (
-            <div className={`timer-ring${isMine ? " timer-mine" : ""}${danger ? " timer-danger" : ""}`}>
-                <svg viewBox="0 0 36 36" style={{ transform: "rotate(-90deg)" }}>
-                    <circle className="timer-bar-bg" cx="18" cy="18" r="15.9"
-                        fill="none" stroke="var(--border)" strokeWidth="3" />
-                    <circle className={`timer-bar-fg${danger ? " timer-danger-pulse" : ""}`}
-                        cx="18" cy="18" r="15.9"
-                        fill="none"
-                        stroke={stroke}
-                        strokeWidth="3"
-                        strokeDasharray={`${dash} ${C}`}
-                        strokeDashoffset="0"
-                        strokeLinecap="round"
-                    />
-                </svg>
-                <span className="timer-num">{timeLeft}</span>
-            </div>
-        );
-    }
-
     /* ════════════ LOBBY ════════════ */
     if (screen === "lobby") return (
         <div className="caro-app">
-            {dissolved && <DissolvedOverlay />}
-            <div className="c-logo">
-                <div className="c-logo-text"><span className="c-logo-x">C</span>ARO</div>
-            </div>
-            <p className="c-logo-sub">19×19 · thắng 5 · 2 người chơi · ⏱ {TURN_SECONDS}s/lượt</p>
+            {dissolved && <DissolvedOverlay onLeave={handleLeave} />}
+            <h1 className="c-logo">
+                <span className="c-logo-text" style={{ display: "block" }}><span className="c-logo-x">C</span>ARO</span>
+            </h1>
+            <p className="c-logo-sub">19×19 · thắng 5 · 2 người chơi · {TURN_SECONDS}s/lượt</p>
 
             <div className="c-card">
-                <div className="c-card-title">Chọn chế độ chơi</div>
-                <div className="mode-grid">
-                    <div className={`mode-card ${mode === MODE_FREE ? "sel-free" : ""}`} onClick={() => setMode(MODE_FREE)}>
+                <h2 className="c-card-title" id="caro-mode-title">Chọn chế độ chơi</h2>
+                <div className="mode-grid" role="radiogroup" aria-labelledby="caro-mode-title"
+                    onKeyDown={e => {
+                        if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+                            e.preventDefault();
+                            const next = mode === MODE_FREE ? MODE_BLOCK : MODE_FREE;
+                            setMode(next);
+                            document.getElementById(`caro-mode-${next}`)?.focus();
+                        }
+                    }}>
+                    <button type="button" role="radio" id={`caro-mode-${MODE_FREE}`} aria-checked={mode === MODE_FREE}
+                        tabIndex={mode === MODE_FREE ? 0 : -1}
+                        className={`mode-card ${mode === MODE_FREE ? "sel-free" : ""}`} onClick={() => setMode(MODE_FREE)}>
                         <div><span className="mode-tag mode-tag-free">TỰ DO</span></div>
                         <div className="mode-card-title" style={{ color: mode === MODE_FREE ? "var(--x)" : "var(--text)" }}>Caro Tự Do</div>
                         <div className="mode-card-desc">5 quân liên tiếp là thắng, kể cả khi bị chặn 2 đầu.</div>
-                    </div>
-                    <div className={`mode-card ${mode === MODE_BLOCK ? "sel-block" : ""}`} onClick={() => setMode(MODE_BLOCK)}>
+                    </button>
+                    <button type="button" role="radio" id={`caro-mode-${MODE_BLOCK}`} aria-checked={mode === MODE_BLOCK}
+                        tabIndex={mode === MODE_BLOCK ? 0 : -1}
+                        className={`mode-card ${mode === MODE_BLOCK ? "sel-block" : ""}`} onClick={() => setMode(MODE_BLOCK)}>
                         <div><span className="mode-tag mode-tag-block">CHẶN 2 ĐẦU</span></div>
                         <div className="mode-card-title" style={{ color: mode === MODE_BLOCK ? "var(--o)" : "var(--text)" }}>Caro Chặn 2 Đầu</div>
                         <div className="mode-card-desc">Bị chặn cả 2 đầu thì không tính thắng.</div>
-                    </div>
+                    </button>
                 </div>
             </div>
 
             <div className="c-card">
-                <div className="c-card-title">Tạo phòng mới</div>
-                <input className={`c-inp${isGoogle ? " c-inp-locked" : ""}`} placeholder="Tên của bạn" value={fieldName}
-                    disabled={isGoogle}
-                    onChange={e => setName(e.target.value)} onKeyDown={e => e.key === "Enter" && handleCreate()} />
+                <h2 className="c-card-title">Tạo phòng mới</h2>
+                <label className="c-field-label" htmlFor="caro-name-create">Tên của bạn</label>
+                <input id="caro-name-create" className={`c-inp${isGoogle ? " c-inp-locked" : ""}`} placeholder="vd: Minh" value={fieldName}
+                    disabled={isGoogle} maxLength={NAME_MAX} autoComplete="nickname"
+                    onChange={e => { setName(e.target.value); setError(""); }} onKeyDown={e => isSubmitEnter(e) && handleCreate()} />
                 <button className="c-btn c-btn-x" onClick={handleCreate}>
                     Tạo phòng · {mode === MODE_FREE ? "Tự Do" : "Chặn 2 Đầu"} →
                 </button>
             </div>
 
             <div className="c-card">
-                <div className="c-card-title">Tham gia phòng</div>
-                <input className={`c-inp${isGoogle ? " c-inp-locked" : ""}`} placeholder="Tên của bạn" value={fieldName}
-                    disabled={isGoogle}
-                    onChange={e => setName(e.target.value)} />
-                <input className="c-inp c-inp-mono" placeholder="MÃ PHÒNG" value={inputRoom}
-                    onChange={e => setInputRoom(e.target.value.toUpperCase())} onKeyDown={e => e.key === "Enter" && handleJoin()} />
+                <h2 className="c-card-title">Tham gia phòng</h2>
+                <label className="c-field-label" htmlFor="caro-name-join">Tên của bạn</label>
+                <input id="caro-name-join" className={`c-inp${isGoogle ? " c-inp-locked" : ""}`} placeholder="vd: Minh" value={fieldName}
+                    disabled={isGoogle} maxLength={NAME_MAX} autoComplete="nickname"
+                    onChange={e => { setName(e.target.value); setError(""); }} />
+                <label className="c-field-label" htmlFor="caro-room-join">Mã phòng</label>
+                <input id="caro-room-join" className="c-inp c-inp-mono" placeholder="vd: ABC123" value={inputRoom}
+                    maxLength={6} autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                    onChange={e => { setInputRoom(e.target.value.replace(/[^a-z0-9]/gi, "").toUpperCase()); setError(""); }}
+                    onKeyDown={e => isSubmitEnter(e) && handleJoin()} />
                 <button className="c-btn c-btn-sec" onClick={handleJoin}>Tham gia →</button>
             </div>
 
-            {error && <p className="c-err">{error}</p>}
+            {error && <p className="c-err" role="alert">{error}</p>}
         </div>
     );
 
@@ -627,16 +700,17 @@ export default function CaroApp() {
 
     if (screen === "room") return (
         <div className="caro-app">
-            {dissolved && <DissolvedOverlay />}
+            {dissolved && <DissolvedOverlay onLeave={handleLeave} />}
             <div className="c-card" style={{ marginTop: 28 }}>
-                <div className="c-card-title">Mã phòng</div>
+                <h2 className="c-card-title">Mã phòng</h2>
                 <div className="room-code-wrap">
-                    <div className="room-code" onClick={handleCopy}>{roomId}</div>
+                    <button type="button" className="room-code" onClick={handleCopy}
+                        aria-label={`Mã phòng ${roomId.split("").join(" ")}. Bấm để copy link mời`}>{roomId}</button>
                 </div>
                 <div className="room-hint">nhấn để copy link mời · {playerCount}/2 người</div>
 
                 <div className={`mode-badge ${roomMode === MODE_BLOCK ? "mode-badge-block" : "mode-badge-free"}`}>
-                    {roomMode === MODE_BLOCK ? "Chặn 2 Đầu" : "Tự Do"} · thắng 5 liên tiếp · ⏱ {TURN_SECONDS}s/lượt
+                    {roomMode === MODE_BLOCK ? "Chặn 2 Đầu" : "Tự Do"} · thắng 5 liên tiếp · {TURN_SECONDS}s/lượt
                 </div>
 
                 <hr className="divider" />
@@ -671,7 +745,7 @@ export default function CaroApp() {
                 }
                 <button className="c-btn c-btn-danger" onClick={handleLeave}>Thoát phòng</button>
             </div>
-            {copiedToast && <div className="toast">✓ Đã copy link mời!</div>}
+            {copiedToast && <div className="toast" role="status">✓ Đã copy link mời!</div>}
         </div>
     );
 
@@ -686,24 +760,25 @@ export default function CaroApp() {
 
         return (
             <div className="caro-app">
-                {dissolved && <DissolvedOverlay />}
+                {dissolved && <DissolvedOverlay onLeave={handleLeave} />}
                 {showConfetti && <Confetti />}
                 <div className="gameover-wrap">
                     <div className="go-card">
                         <div className="go-icon">
-                            {caro.winner === "draw" ? "🤝" : caro.winnerRole === myRole ? "🏆" : "😤"}
+                            <ResultIcon kind={caro.winner === "draw" ? "draw" : caro.winnerRole === myRole ? "win" : "lose"} />
                         </div>
-                        <div className="go-title">
+                        <h2 className="go-title" role="status">
                             {caro.winner === "draw" ? "Hòa!" : caro.winnerRole === myRole ? "Bạn thắng!" : `${players?.[caro.winnerRole]?.name} thắng!`}
-                        </div>
+                        </h2>
                         <div className="go-sub">
                             {roomMode === MODE_BLOCK ? "Chặn 2 Đầu" : "Tự Do"} · {caro.moveCount ?? 0} nước đi
-                            {caro.timeoutLoser ? " · hết giờ ⏱" : ""}
+                            {caro.timeoutLoser ? " · thắng do hết giờ" : ""}
                         </div>
-                        <div className="lb">
+                        <ol className="lb" aria-label="Tỉ số">
                             {sorted.map((p, i) => (
-                                <div key={p.role} className={`lb-row ${p.role === myRole ? "lbme" : ""}`}>
-                                    <span className="lb-rank">{MEDALS[i] ?? "—"}</span>
+                                <li key={p.role} className={`lb-row ${p.role === myRole ? "lbme" : ""}`}
+                                    aria-label={`${p.name}${p.role === myRole ? " (bạn)" : ""}, quân ${p.sym ?? "?"}: ${p.score} ván thắng`}>
+                                    <span className={`lb-rank${i === 0 ? " r1" : ""}`} aria-hidden="true">{i + 1}</span>
                                     <UserAvatar name={p.name} avatar={p?.avatar} className="av av-x" style={{ width: 30, height: 30, fontSize: 12 }} />
                                     <span className="lb-name">
                                         {p.sym && <span style={{ color: p.sym === "X" ? "var(--x)" : "var(--o)", marginRight: 6, fontSize: 16 }}>{SYM[p.sym]}</span>}
@@ -711,14 +786,14 @@ export default function CaroApp() {
                                         {p.role === myRole && <span style={{ fontSize: 11, color: "var(--dim)", fontFamily: "'Space Mono',monospace", marginLeft: 4 }}>(bạn)</span>}
                                     </span>
                                     <span className={`lb-score lb-score-${(p.sym || "x").toLowerCase()}`}>{p.score} thắng</span>
-                                </div>
+                                </li>
                             ))}
-                        </div>
+                        </ol>
                         <button className="c-btn c-btn-x" onClick={handleRematch} disabled={!!myRematch} style={{ marginBottom: 8 }}>
                             {myRematch ? "Đã sẵn sàng ✓" : "Chơi lại"}
                         </button>
                         <button className="c-btn c-btn-danger" onClick={handleLeave}>Về trang chủ</button>
-                        {myRematch && <p className="rematch-hint">{rematchCount}/{playerCount} người sẵn sàng...</p>}
+                        {myRematch && <p className="rematch-hint" role="status">{rematchCount}/{playerCount} người sẵn sàng...</p>}
                     </div>
                 </div>
             </div>
@@ -727,7 +802,7 @@ export default function CaroApp() {
 
     /* ════════════ GAME ════════════ */
     if (screen !== "game" || !caro) return (
-        <div className="caro-app"><div className="loading-wrap">Đang tải...</div></div>
+        <div className="caro-app"><div className="loading-wrap" role="status">Đang tải...</div></div>
     );
 
     const syms = caro.symbols || {};
@@ -750,14 +825,14 @@ export default function CaroApp() {
 
     return (
         <div className="caro-app">
-            {dissolved && <DissolvedOverlay />}
+            {dissolved && <DissolvedOverlay onLeave={handleLeave} />}
             {showConfetti && <Confetti />}
 
             <div className="g-head">
-                <div className="g-logo">
+                <h1 className="g-logo">
                     <span className="c-logo-x">C</span>ARO
                     <span style={{ fontSize: 12, color: "var(--dim)", fontFamily: "'Space Mono',monospace", fontWeight: 400, marginLeft: 8 }}>{modeLabel}</span>
-                </div>
+                </h1>
                 <div className="g-room">#{roomId}</div>
             </div>
 
@@ -790,10 +865,17 @@ export default function CaroApp() {
                 </div>
             </div>
 
+            {/* Thông báo cho trình đọc màn hình: đổi lượt + nước đối thủ vừa đi */}
+            <p className="sr-only" aria-live="polite">
+                {caro.roundOver ? "" : isMeTurn
+                    ? `Lượt của bạn.${last ? ` ${players?.[opponentRole]?.name ?? "Đối thủ"} vừa đi hàng ${last.row + 1}, cột ${last.col + 1}.` : ""}`
+                    : `Lượt của ${turnName}.`}
+            </p>
+
             {/* Turn bar */}
             <div className="turn-bar">
                 <div className="turn-indicator">
-                    <div className={`turn-sym turn-sym-${(turnSym || "x").toLowerCase()}`}>{SYM[turnSym] ?? "?"}</div>
+                    <div className={`turn-sym turn-sym-${(turnSym || "x").toLowerCase()}`} aria-hidden="true">{SYM[turnSym] ?? "?"}</div>
                     <span className={isMeTurn ? "turn-mine" : "turn-others"}>
                         {isMeTurn ? "Lượt của bạn" : `${turnName} đang đi...`}
                     </span>
@@ -805,11 +887,11 @@ export default function CaroApp() {
             {/* Status slot: luôn giữ chiều cao cố định để bàn cờ không bị giật lên/xuống
                 khi các thông báo / xin đi lại hiện ẩn */}
             <div className="caro-status-slot">
-                {notice && <div className={`notice notice-${notice.type}`}>{notice.text}</div>}
+                {notice && <div className={`notice notice-${notice.type}`} role="status">{notice.text}</div>}
 
                 {/* Đối thủ xin đi lại → mình phán xét */}
                 {opponentRequesting && (
-                    <div className="undo-bar">
+                    <div className="undo-bar" role="group" aria-label="Yêu cầu đi lại">
                         <span className="undo-bar-text">
                             ↩ {players?.[undoRequest]?.name} xin đi lại nước vừa rồi
                         </span>
@@ -822,7 +904,7 @@ export default function CaroApp() {
 
                 {/* Mình đang chờ đối thủ phản hồi */}
                 {iAmRequesting && (
-                    <div className="undo-waiting pulse">↩ Đang chờ đối thủ chấp nhận đi lại...</div>
+                    <div className="undo-waiting pulse" role="status">↩ Đang chờ đối thủ chấp nhận đi lại...</div>
                 )}
 
                 {/* Nút xin đi lại */}
@@ -835,7 +917,8 @@ export default function CaroApp() {
 
             {/* Board 19×19 */}
             <div className="board-wrap">
-                <div className="caro-board">
+                <div className="caro-board" ref={boardRef} role="group" onKeyDown={handleBoardKey}
+                    aria-label={`Bàn cờ ${BOARD_SIZE}×${BOARD_SIZE}. Dùng phím mũi tên để di chuyển, Enter để đặt quân.`}>
                     {grid.map((row, ri) =>
                         row.map((val, ci) => {
                             const idx = cellIdx(ri, ci);
@@ -848,9 +931,16 @@ export default function CaroApp() {
                             const canClick = !caro.roundOver && isMeTurn && isEmpty;
                             const isWin = winSet.has(idx);
                             const winCls = isWin ? `cwin cwin-${Math.min(winOrder[idx] ?? 0, 6)}` : "";
+                            const isPending = canClick && pending?.idx === idx && pending?.turnKey === turnKey;
                             return (
-                                <div
+                                <button
+                                    type="button"
                                     key={idx}
+                                    data-idx={idx}
+                                    tabIndex={idx === cursor ? 0 : -1}
+                                    aria-label={cellLabel(ri, ci, val,
+                                        `${isLast ? ", nước vừa đi" : ""}${isWin ? ", nằm trên đường thắng" : ""}${isPending ? ", đã chọn — chạm lần nữa để đặt" : ""}`)}
+                                    aria-disabled={!canClick}
                                     className={[
                                         "cc",
                                         isX ? "cx" : isO ? "co" : "",
@@ -858,18 +948,26 @@ export default function CaroApp() {
                                         winCls,
                                         animCls,
                                         (!canClick && isEmpty) ? "cnodrop" : "",
+                                        isPending ? "cpending" : "",
                                     ].join(" ")}
                                     onClick={() => handleCellClick(ri, ci)}
                                 >
-                                    {isX ? <span className="mark mark-x" /> : isO ? <span className="mark mark-o" /> : ""}
-                                </div>
+                                    {isX ? <span className="mark mark-x" aria-hidden="true" />
+                                        : isO ? <span className="mark mark-o" aria-hidden="true" />
+                                        : isPending ? <span className={`mark mark-${(mySym || "x").toLowerCase()}`} aria-hidden="true" />
+                                        : ""}
+                                </button>
                             );
                         })
                     )}
                 </div>
             </div>
 
-            {copiedToast && <div className="toast">✓ Đã copy!</div>}
+            {IS_COARSE && isMeTurn && !caro.roundOver && (
+                <p className="board-hint">Chạm 1 lần để chọn ô, chạm lại ô đó để đặt quân.</p>
+            )}
+
+            {copiedToast && <div className="toast" role="status">✓ Đã copy!</div>}
         </div>
     );
 }

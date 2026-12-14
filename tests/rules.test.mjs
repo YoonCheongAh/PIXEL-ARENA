@@ -1,5 +1,5 @@
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { ref, set, update, get, remove, runTransaction } from "firebase/database";
+import { ref, set, update, get, remove, runTransaction, serverTimestamp, query, orderByChild, limitToLast } from "firebase/database";
 import { readFileSync } from "fs";
 
 const env = await initializeTestEnvironment({
@@ -49,6 +49,22 @@ await t("Ghi hồ sơ của mình", set(ref(A, `users/uidA`), { name: "Tâm", av
 await t("Ghi hồ sơ người khác", set(ref(C, `users/uidA`), { name: "hacked" }), false);
 await t("Tên quá dài", set(ref(A, `users/uidA/name`), "x".repeat(41)), false);
 await t("Ghi path lạ ở gốc", set(ref(A, `admin`), true), false);
+// leaderboards (Neon Hop)
+const LB = "leaderboards/neonhop";
+const entry = (score, extra = {}) => ({ name: "A", score, at: serverTimestamp(), ...extra });
+await t("LB: ghi điểm của mình", set(ref(A, `${LB}/uidA`), entry(12)), true);
+await t("LB: ghi điểm tuần", set(ref(A, `leaderboards/neonhop-2026w50/uidA`), entry(12)), true);
+await t("LB: điểm cao hơn được ghi đè", set(ref(A, `${LB}/uidA`), entry(20)), true);
+await t("LB: điểm thấp hơn bị từ chối", set(ref(A, `${LB}/uidA`), entry(5)), false);
+await t("LB: điểm bằng bị từ chối", set(ref(A, `${LB}/uidA`), entry(20)), false);
+await t("LB: ghi hộ người khác", set(ref(C, `${LB}/uidA`), entry(999)), false);
+await t("LB: điểm quá lớn", set(ref(B, `${LB}/uidB`), entry(10000)), false);
+await t("LB: điểm lẻ", set(ref(B, `${LB}/uidB`), entry(3.5)), false);
+await t("LB: thời gian giả", set(ref(B, `${LB}/uidB`), { name: "B", score: 3, at: 1 }), false);
+await t("LB: field lạ", set(ref(B, `${LB}/uidB`), entry(3, { hacked: true })), false);
+await t("LB: tên bảng lạ", set(ref(B, `leaderboards/other/uidB`), entry(3)), false);
+await t("LB: chưa đăng nhập không đọc", get(ref(anon, LB)), false);
+await t("LB: đọc top theo score", get(query(ref(B, LB), orderByChild("score"), limitToLast(50))), true);
 console.log(`\n${pass} pass, ${fail} fail`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);
