@@ -296,20 +296,24 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         s.lastBeep = 0; sfx.beep(true);
       }
 
+      const hasShield = () => now < me.shieldUntil && me.shieldHp > 0;
+      const breakShield = () => {
+        me.shieldUntil = 0;
+        me.shieldHp = 0;
+        s.parts.push({ k: "ring", x: me.x, y: me.y, vx: 0, vy: 0, life: 1, fade: 2.2, s: PLANE_R + 8, grow: 36, c: "#67e8f9" });
+        burst(s.parts, me.x, me.y, 18, ["#22d3ee", "#a5f3fc", "#ffffff"], 230, 2.4);
+        sfx.shieldBreak();
+      };
       const damage = (amt, by) => {
         if (!me.alive) return;
-        // khiên hút sát thương trước; hết độ bền thì vỡ, phần dư trừ vào máu
-        if (now < me.shieldUntil && me.shieldHp > 0) {
+        // Khiên chỉ hút sát thương ĐẠN (va chạm xử lý riêng): hết độ bền thì vỡ, phần dư trừ vào máu
+        const isBullet = by !== "terrain" && !by.startsWith("crash:");
+        if (isBullet && hasShield()) {
           const absorbed = Math.min(me.shieldHp, amt);
           me.shieldHp -= absorbed;
           amt -= absorbed;
           burst(s.parts, me.x, me.y, 6, ["#22d3ee", "#a5f3fc"], 120, 2);
-          if (me.shieldHp <= 0) {
-            me.shieldUntil = 0;
-            s.parts.push({ k: "ring", x: me.x, y: me.y, vx: 0, vy: 0, life: 1, fade: 2.2, s: PLANE_R + 8, grow: 36, c: "#67e8f9" });
-            burst(s.parts, me.x, me.y, 18, ["#22d3ee", "#a5f3fc", "#ffffff"], 230, 2.4);
-            sfx.shieldBreak();
-          }
+          if (me.shieldHp <= 0) breakShield();
           if (amt <= 0) return;
         }
         me.hp = Math.max(0, me.hp - amt);
@@ -494,19 +498,19 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           me.vx = nx * 260;
           me.vy = ny * 260;
           const mx = (me.x + d.x) / 2, my = (me.y + d.y) / 2;
-          if (now < me.shieldUntil && me.shieldHp >= cfg.collideDmg) {
-            // khiên đỡ hết cú va chạm: chỉ bật nảy, không mất máu (máy kia tự xử lý phần của nó)
-            s.parts.push({ k: "ring", x: mx, y: my, vx: 0, vy: 0, life: 1, fade: 2.6, s: 8, grow: 46, c: "#67e8f9" });
+          // Va chạm: bên có khiên chỉ mất khiên (không mất máu, dù khiên còn bao nhiêu);
+          // bên không có khiên mất trọn sát thương va chạm. Mỗi máy tự xét phần của mình.
+          if (who === "target") hitTarget(d, cfg.collideDmg);
+          if (hasShield()) {
             burst(s.parts, mx, my, 14, ["#22d3ee", "#a5f3fc", "#fff"], 200, 2.2);
-            shakeAt(me.x, me.y, 3);
-            sfx.bump();
+            shakeAt(me.x, me.y, 4);
+            breakShield();
           } else {
             explode(s.parts, mx, my, 0.9);
             shakeAt(me.x, me.y, 10);
             sfx.explode();
+            damage(cfg.collideDmg, `crash:${who}`);
           }
-          if (who === "target") hitTarget(d, cfg.collideDmg);
-          damage(cfg.collideDmg, `crash:${who}`);
           break;
         }
       }
@@ -826,7 +830,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         <span className="sw-legend">
           {Object.entries(ITEM_TYPES).filter(([k]) => k !== "ammo" || cfg.ammoStart > 0).map(([k, v]) => (
             <i key={k} style={{ "--ic": v.color }}>
-              {k === "ammo" ? `Băng đạn +${cfg.ammoPick}` : k === "heal" ? `Hồi máu +${cfg.healAmt}` : k === "shield" ? `Khiên ${cfg.shieldTime}s · đỡ ${cfg.shieldHp}` : v.label}
+              {k === "ammo" ? `Băng đạn +${cfg.ammoPick}` : k === "heal" ? `Hồi máu +${cfg.healAmt}` : k === "shield" ? `Khiên ${cfg.shieldTime}s · đỡ ${cfg.shieldHp} sát thương đạn` : v.label}
             </i>
           ))}
         </span>

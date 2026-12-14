@@ -177,7 +177,7 @@ function ControlsHelp() {
       <div><b>Ngắm 360°</b><br />Rê chuột, mũi máy bay luôn quay theo con trỏ</div>
       <div><b>Bắn</b><br />Chuột trái (giữ để bắn liên tục) hoặc <kbd>Space</kbd></div>
       <div><b>Đạn có hạn</b><br />Mặc định {DEFAULT_CFG.ammoStart} viên mỗi ván, bắn {DEFAULT_CFG.fireRate} viên/giây. Hết đạn thì nhặt hộp băng đạn màu vàng.</div>
-      <div><b>Luật</b><br />Mỗi ván 1 mạng. Đâm núi, đảo mất {DEFAULT_CFG.terrainDmg} máu; hai máy bay đâm nhau thì nổ, mỗi bên mất {DEFAULT_CFG.collideDmg} máu. Thắng {DEFAULT_CFG.wins} ván là vô địch. Chủ phòng chỉnh được mọi chỉ số.</div>
+      <div><b>Luật</b><br />Mỗi ván 1 mạng. Đâm núi, đảo mất {DEFAULT_CFG.terrainDmg} máu; hai máy bay đâm nhau thì nổ, mỗi bên mất {DEFAULT_CFG.collideDmg} máu (bên có khiên chỉ mất khiên). Thắng {DEFAULT_CFG.wins} ván là vô địch. Chủ phòng chỉnh được mọi chỉ số.</div>
       <div><b>Vật phẩm</b><br />{Object.values(ITEM_TYPES).map(t => t.label).join(" · ")}</div>
     </div>
   );

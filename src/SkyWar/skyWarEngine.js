@@ -113,7 +113,7 @@ export const ITEM_TYPES = {
   heal:   { color: "#2ec27e", label: "Hồi máu +35" },
   rapid:  { color: "#ff8a00", label: "Bắn nhanh 8s" },
   triple: { color: "#b26bff", label: "Đạn chùm 8s" },
-  shield: { color: "#22d3ee", label: "Khiên 10s · đỡ 30" },
+  shield: { color: "#22d3ee", label: "Khiên 10s · đỡ 30 sát thương đạn" },
 };
 // Băng đạn ra nhiều gấp đôi — đạn có hạn nên phải có nguồn bổ sung đều
 const TYPE_KEYS = ["ammo", "ammo", "heal", "rapid", "triple", "shield"];
