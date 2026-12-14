@@ -94,13 +94,18 @@ kbd{display:inline-block;min-width:22px;padding:1px 6px;margin:0 1px;border-radi
 .sw-canvas{display:block;width:100%;height:100%;cursor:none;touch-action:none;}
 .sw-chip{display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-size:13px;}
 .sw-chip strong{font-family:'Orbitron',sans-serif;color:#fff;}
-.sw-effects .sw-ammo{font-family:'Orbitron',sans-serif;font-size:13px;}
-.sw-effects .sw-ammo.low{color:#fde68a;}
+.sw-effects .sw-ammo{display:flex;align-items:center;gap:7px;padding:4px 12px 4px 9px;font-family:'Orbitron',sans-serif;}
+.sw-ammo-n{font-size:20px;font-weight:900;line-height:1;min-width:2ch;font-variant-numeric:tabular-nums;}
+.sw-ammo-max{font-size:11px;font-weight:700;color:var(--dim);align-self:flex-end;margin-bottom:2px;}
+.sw-bullet-ic{flex:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5));}
+.sw-effects .sw-ammo.low .sw-ammo-n{color:#fde68a;}
+.sw-effects .sw-ammo.empty .sw-ammo-n{color:#ffb3c4;}
+.sw-effects .sw-ammo.empty .sw-bullet-ic{opacity:.4;filter:grayscale(1);}
 .sw-effects .sw-ammo.empty{background:rgba(127,29,29,.85);border-color:#ef476f;}
-.sw-banner-warn{top:auto;bottom:52px;background:rgba(127,29,29,.88);border:1px solid #ef476f;font-weight:700;}
+.sw-banner.sw-banner-warn{top:10px;padding:3px 12px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;background:rgba(127,29,29,.78);border:1px solid rgba(239,71,111,.7);}
 .sw-feed{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:4px;align-items:flex-end;pointer-events:none;}
 .sw-feed-row{background:rgba(8,14,28,.72);padding:4px 10px;border-radius:8px;font-size:12px;color:#fff;animation:swIn .25s ease-out;}
-.sw-effects{position:absolute;bottom:10px;left:10px;display:flex;gap:6px;pointer-events:none;}
+.sw-effects{position:absolute;bottom:10px;left:10px;display:flex;align-items:center;gap:6px;pointer-events:none;}
 .sw-effects span{background:rgba(8,14,28,.75);border:1px solid var(--ic);color:#fff;padding:3px 8px;border-radius:8px;font-size:12px;font-weight:700;}
 .sw-overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(6,12,26,.45);}
 .sw-countdown{background:rgba(6,12,26,.25);pointer-events:none;text-align:center;}

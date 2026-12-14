@@ -19,6 +19,8 @@ export const CFG_FIELDS = [
   { key: "speed",       label: "Tốc độ bay",              unit: "px/giây",   min: 120, max: 600,  step: 10,  def: 290 },
   { key: "ammoStart",   label: "Đạn đầu ván",             unit: "viên",      min: 0,   max: 300,  step: 5,   def: 40, zero: "Vô hạn" },
   { key: "ammoPick",    label: "Đạn mỗi hộp băng đạn",    unit: "viên",      min: 1,   max: 200,  step: 1,   def: 25 },
+  { key: "shieldTime",  label: "Khiên tồn tại",           unit: "giây",      min: 1,   max: 60,   step: 1,   def: 10 },
+  { key: "shieldHp",    label: "Khiên đỡ được",           unit: "sát thương", min: 5,  max: 500,  step: 5,   def: 30 },
   { key: "healAmt",     label: "Máu hồi mỗi bình",        unit: "máu",       min: 5,   max: 500,  step: 5,   def: 35 },
   { key: "itemEvery",   label: "Vật phẩm rơi mỗi",        unit: "giây",      min: 2,   max: 60,   step: 1,   def: 6 },
   { key: "wins",        label: "Thắng mấy ván thì vô địch", unit: "ván",     min: 1,   max: 15,   step: 1,   def: 5 },

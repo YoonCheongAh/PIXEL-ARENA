@@ -113,7 +113,7 @@ export const ITEM_TYPES = {
   heal:   { color: "#2ec27e", label: "Hồi máu +35" },
   rapid:  { color: "#ff8a00", label: "Bắn nhanh 8s" },
   triple: { color: "#b26bff", label: "Đạn chùm 8s" },
-  shield: { color: "#22d3ee", label: "Khiên 6s" },
+  shield: { color: "#22d3ee", label: "Khiên 10s · đỡ 30" },
 };
 // Băng đạn ra nhiều gấp đôi — đạn có hạn nên phải có nguồn bổ sung đều
 const TYPE_KEYS = ["ammo", "ammo", "heal", "rapid", "triple", "shield"];
@@ -680,10 +680,11 @@ export function drawPlane(g, p, colors, t) {
   g.beginPath(); g.ellipse(23.5, 0, 1.3, 12 * Math.abs(Math.sin(t * 47)) + 1.5, 0, 0, Math.PI * 2); g.fill();
   g.restore();
 
-  // khiên
-  if (p.sh) {
+  // khiên — p.sh = độ bền còn lại (0..1), khiên yếu thì mờ dần
+  if (p.sh > 0) {
     const r = PLANE_R + 11 + Math.sin(t * 8) * 1.5;
     g.save();
+    g.globalAlpha = 0.35 + 0.65 * Math.min(1, p.sh);
     const bub = g.createRadialGradient(p.x, p.y, r * 0.4, p.x, p.y, r);
     bub.addColorStop(0, "rgba(34,211,238,0)");
     bub.addColorStop(1, "rgba(34,211,238,0.32)");

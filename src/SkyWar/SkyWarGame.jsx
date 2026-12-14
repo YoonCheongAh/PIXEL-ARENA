@@ -36,7 +36,7 @@ function freshMe(role, alive, cfg) {
   const s = SPAWNS[role] ?? SPAWNS.player1;
   return {
     x: s.x, y: s.y, vx: 0, vy: 0, a: s.a, hp: cfg.hp, alive, cd: 0, flash: 0, ammo: cfg.ammoStart,
-    lastTerrain: 0, lastCrash: 0, rapidUntil: 0, tripleUntil: 0, shieldUntil: 0,
+    lastTerrain: 0, lastCrash: 0, rapidUntil: 0, tripleUntil: 0, shieldUntil: 0, shieldHp: 0,
   };
 }
 
@@ -55,6 +55,26 @@ function TrophyIcon() {
     <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#ffbe0b" strokeWidth="1.8"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" />
+    </svg>
+  );
+}
+
+/** Viên đạn: đầu đạn đồng + vỏ đạn vàng */
+function BulletIcon() {
+  return (
+    <svg className="sw-bullet-ic" width="10" height="22" viewBox="0 0 10 22" aria-hidden="true">
+      <defs>
+        <linearGradient id="sw-tip" x1="0" x2="1">
+          <stop offset="0" stopColor="#f3b07a" /><stop offset=".5" stopColor="#c86f35" /><stop offset="1" stopColor="#7c3f17" />
+        </linearGradient>
+        <linearGradient id="sw-case" x1="0" x2="1">
+          <stop offset="0" stopColor="#fff1a8" /><stop offset=".45" stopColor="#e5b520" /><stop offset="1" stopColor="#8a6508" />
+        </linearGradient>
+      </defs>
+      <path d="M1.5 9C1.5 4.5 3 1.5 5 0.5C7 1.5 8.5 4.5 8.5 9Z" fill="url(#sw-tip)" />
+      <rect x="1.5" y="9" width="7" height="11" rx="0.8" fill="url(#sw-case)" />
+      <rect x="1" y="19" width="8" height="2.5" rx="0.6" fill="#a87a0c" />
+      <rect x="2.3" y="10" width="1.2" height="9" rx="0.6" fill="rgba(255,255,255,.55)" />
     </svg>
   );
 }
@@ -278,9 +298,19 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
 
       const damage = (amt, by) => {
         if (!me.alive) return;
-        if (now < me.shieldUntil) {
+        // khiên hút sát thương trước; hết độ bền thì vỡ, phần dư trừ vào máu
+        if (now < me.shieldUntil && me.shieldHp > 0) {
+          const absorbed = Math.min(me.shieldHp, amt);
+          me.shieldHp -= absorbed;
+          amt -= absorbed;
           burst(s.parts, me.x, me.y, 6, ["#22d3ee", "#a5f3fc"], 120, 2);
-          return;
+          if (me.shieldHp <= 0) {
+            me.shieldUntil = 0;
+            s.parts.push({ k: "ring", x: me.x, y: me.y, vx: 0, vy: 0, life: 1, fade: 2.2, s: PLANE_R + 8, grow: 36, c: "#67e8f9" });
+            burst(s.parts, me.x, me.y, 18, ["#22d3ee", "#a5f3fc", "#ffffff"], 230, 2.4);
+            sfx.shieldBreak();
+          }
+          if (amt <= 0) return;
         }
         me.hp = Math.max(0, me.hp - amt);
         me.flash = 1;
@@ -380,7 +410,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
             if (it.type === "ammo") m.ammo = Math.min(ammoCap(cfg), m.ammo + cfg.ammoPick);
             if (it.type === "rapid") m.rapidUntil = until + 8000;
             if (it.type === "triple") m.tripleUntil = until + 8000;
-            if (it.type === "shield") m.shieldUntil = until + 6000;
+            if (it.type === "shield") { m.shieldUntil = until + cfg.shieldTime * 1000; m.shieldHp = cfg.shieldHp; }
             if (it.type === "ammo") sfx.ammo(); else sfx.pickup();
             burst(s.parts, m.x, m.y, 14, [ITEM_TYPES[it.type].color, "#fff"], 140, 2.5);
             s.parts.push({ k: "ring", x: m.x, y: m.y, vx: 0, vy: 0, life: 1, fade: 2.5, s: 8, grow: 40, c: ITEM_TYPES[it.type].color });
@@ -463,9 +493,18 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           me.y += ny * (PLANE_R * 2 - dist);
           me.vx = nx * 260;
           me.vy = ny * 260;
-          explode(s.parts, (me.x + d.x) / 2, (me.y + d.y) / 2, 0.9);
-          shakeAt(me.x, me.y, 10);
-          sfx.explode();
+          const mx = (me.x + d.x) / 2, my = (me.y + d.y) / 2;
+          if (now < me.shieldUntil && me.shieldHp >= cfg.collideDmg) {
+            // khiên đỡ hết cú va chạm: chỉ bật nảy, không mất máu (máy kia tự xử lý phần của nó)
+            s.parts.push({ k: "ring", x: mx, y: my, vx: 0, vy: 0, life: 1, fade: 2.6, s: 8, grow: 46, c: "#67e8f9" });
+            burst(s.parts, mx, my, 14, ["#22d3ee", "#a5f3fc", "#fff"], 200, 2.2);
+            shakeAt(me.x, me.y, 3);
+            sfx.bump();
+          } else {
+            explode(s.parts, mx, my, 0.9);
+            shakeAt(me.x, me.y, 10);
+            sfx.explode();
+          }
           if (who === "target") hitTarget(d, cfg.collideDmg);
           damage(cfg.collideDmg, `crash:${who}`);
           break;
@@ -541,13 +580,15 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       }
       stepParticles(s.parts, dt);
 
+      const shieldFrac = now < me.shieldUntil && me.shieldHp > 0 ? Math.round((me.shieldHp / cfg.shieldHp) * 100) / 100 : 0;
+
       /* ── Gửi trạng thái của mình ── */
       sendAcc += dt;
       if (sendAcc >= (me.alive ? 1 / SEND_HZ : 0.5)) {
         sendAcc = 0;
         net.sendLive({
           x: r1(me.x), y: r1(me.y), vx: r1(me.vx), vy: r1(me.vy), a: r3(me.a), hp: Math.round(me.hp),
-          al: me.alive ? 1 : 0, sh: now < me.shieldUntil ? 1 : 0, rd: round, t: now,
+          al: me.alive ? 1 : 0, sh: shieldFrac, rd: round, t: now,
         });
       }
 
@@ -571,7 +612,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         ...s.targets.filter(d => d.alive).map(d => [d, TARGET_COLORS]),
         ...Object.entries(s.disp).filter(([, d]) => d.alive).map(([role, d]) => [d, COLORS[role]]),
       ];
-      const meDraw = { ...me, maxHp: cfg.hp, sh: now < me.shieldUntil ? 1 : 0 };
+      const meDraw = { ...me, maxHp: cfg.hp, sh: shieldFrac };
       if (me.alive) planes.push([meDraw, COLORS[myRole]]);
       for (const [p] of planes) drawShadow(g, map, p);
       for (const it of activeItems(sky, now)) drawItem(g, it, t, now);
@@ -625,6 +666,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
             rapid: Math.max(0, Math.ceil((me.rapidUntil - now) / 1000)),
             triple: Math.max(0, Math.ceil((me.tripleUntil - now) / 1000)),
             shield: Math.max(0, Math.ceil((me.shieldUntil - now) / 1000)),
+            shieldHp: me.shieldHp,
           },
         });
       }
@@ -709,10 +751,13 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         </div>
 
         <div className="sw-effects" aria-label="Đạn và hiệu ứng">
-          <span className={`sw-ammo${outOfAmmo ? " empty" : hud.ammo <= 8 && !unlimited ? " low" : ""}`} style={{ "--ic": ITEM_TYPES.ammo.color }}>
-            Đạn {unlimited ? "∞" : `${hud.ammo}/${ammoCap(cfg)}`}
+          <span className={`sw-ammo${outOfAmmo ? " empty" : hud.ammo <= 8 && !unlimited ? " low" : ""}`} style={{ "--ic": ITEM_TYPES.ammo.color }}
+            role="img" aria-label={unlimited ? "Đạn vô hạn" : `Còn ${hud.ammo} viên đạn, tối đa ${ammoCap(cfg)}`}>
+            <BulletIcon />
+            <b className="sw-ammo-n">{unlimited ? "∞" : hud.ammo}</b>
+            {!unlimited && <small className="sw-ammo-max">/{ammoCap(cfg)}</small>}
           </span>
-          {hud.eff.shield > 0 && <span style={{ "--ic": ITEM_TYPES.shield.color }}>Khiên {hud.eff.shield}s</span>}
+          {hud.eff.shield > 0 && <span style={{ "--ic": ITEM_TYPES.shield.color }}>Khiên {hud.eff.shield}s · {hud.eff.shieldHp}/{cfg.shieldHp}</span>}
           {hud.eff.rapid > 0 && <span style={{ "--ic": ITEM_TYPES.rapid.color }}>Bắn nhanh {hud.eff.rapid}s</span>}
           {hud.eff.triple > 0 && <span style={{ "--ic": ITEM_TYPES.triple.color }}>Đạn chùm {hud.eff.triple}s</span>}
         </div>
@@ -731,7 +776,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           </div>
         )}
         {outOfAmmo && (
-          <div className="sw-banner sw-banner-warn" role="status">Hết đạn! Tìm hộp băng đạn màu vàng</div>
+          <div className="sw-banner sw-banner-warn" role="status">Hết đạn · nhặt hộp vàng</div>
         )}
 
         {sky?.phase === "roundEnd" && (
@@ -781,7 +826,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         <span className="sw-legend">
           {Object.entries(ITEM_TYPES).filter(([k]) => k !== "ammo" || cfg.ammoStart > 0).map(([k, v]) => (
             <i key={k} style={{ "--ic": v.color }}>
-              {k === "ammo" ? `Băng đạn +${cfg.ammoPick}` : k === "heal" ? `Hồi máu +${cfg.healAmt}` : v.label}
+              {k === "ammo" ? `Băng đạn +${cfg.ammoPick}` : k === "heal" ? `Hồi máu +${cfg.healAmt}` : k === "shield" ? `Khiên ${cfg.shieldTime}s · đỡ ${cfg.shieldHp}` : v.label}
             </i>
           ))}
         </span>

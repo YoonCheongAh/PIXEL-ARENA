@@ -58,6 +58,7 @@ export const sfx = {
   pickup: () => [660, 880, 1320].forEach((f, i) => tone({ type: "triangle", from: f, dur: 0.08, vol: 0.09, delay: i * 0.06 })),
   empty: () => tone({ type: "square", from: 180, to: 140, dur: 0.04, vol: 0.05 }),
   ammo: () => [440, 440].forEach((f, i) => tone({ type: "square", from: f, to: f * 1.5, dur: 0.05, vol: 0.06, delay: i * 0.08 })),
+  shieldBreak: () => { noise({ dur: 0.25, vol: 0.18, cutoff: 4000 }); [1400, 900, 600].forEach((f, i) => tone({ type: "triangle", from: f, to: f * 0.6, dur: 0.12, vol: 0.07, delay: i * 0.05 })); },
   beep: (hi) => tone({ type: "square", from: hi ? 1046 : 523, dur: hi ? 0.25 : 0.12, vol: 0.06 }),
   win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: "triangle", from: f, dur: 0.16, vol: 0.1, delay: i * 0.1 })),
 };
