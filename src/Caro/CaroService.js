@@ -89,21 +89,27 @@ export async function createCaroRoom(hostName, mode, opts = {}) {
 
 export async function joinCaroRoom(roomId, playerName, opts = {}) {
   const uid = requireUid();
-  // Transaction: 2 người cùng vào lúc phòng còn 1 chỗ → chỉ 1 người được ghế
-  // player2 (trước đây cả 2 cùng ghi đè, cả 2 đều tưởng mình là player2).
-  let error = "Phòng không tồn tại!";
-  const ok = await roomTx(roomId, (room, commit) => {
-    if (room.status === "playing") { error = "Game đang diễn ra!"; return; }
-    if (room.status === "dissolved") { error = "Phòng đã đóng!"; return; }
-    if (room.gameType !== "caro") { error = "Phòng này không phải caro!"; return; }
-    if (room.players?.player2) { error = "Phòng đã đầy (2/2)!"; return; }
-    commit({
+  // Không dùng transaction được: rules không cho người ngoài phòng ghi đè cả phòng.
+  // update() nhiều đường dẫn chỉ tạo được ghế còn trống, nên 2 người cùng vào
+  // một lúc thì người sau bị rules từ chối.
+  const roomRef = ref(db, `rooms/${roomId}`);
+  const snap = await get(roomRef);
+  if (!snap.exists()) throw new Error("Phòng không tồn tại!");
+  const room = snap.val();
+  if (room.gameType !== "caro") throw new Error("Phòng này không phải caro!");
+  if (room.status === "dissolved") throw new Error("Phòng đã đóng!");
+  if (room.status === "playing") throw new Error("Game đang diễn ra!");
+  if (room.players?.player2) throw new Error("Phòng đã đầy (2/2)!");
+  try {
+    await update(roomRef, {
       [`members/${uid}`]: true,
       "players/player2": { name: playerName, avatar: opts.avatar || "", score: 0, online: true },
       status: "ready",
     });
-  });
-  if (!ok) throw new Error(error);
+  } catch (e) {
+    console.warn("[caro] join failed:", e);
+    throw new Error("Không vào được phòng: có thể người khác vừa vào trước.", { cause: e });
+  }
   return "player2";
 }
 
