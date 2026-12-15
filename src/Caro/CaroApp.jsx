@@ -10,9 +10,7 @@ import { ref, onValue, onDisconnect, update } from "firebase/database";
 import { db, serverNow } from "../firebase";
 import { useAuth } from "../auth/AuthContext";
 import UserAvatar from "../components/UserAvatar";
-import { loadFonts, useGameStyles, isSubmitEnter, seeded } from "../shared/gameUi";
-
-loadFonts("https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap");
+import { useGameStyles, isSubmitEnter, seeded } from "../shared/gameUi";
 
 /* Người đang tới lượt không tự xử lý hết giờ (rớt mạng / tab treo) → đối thủ xử lý thay */
 const TIMEOUT_BACKUP_MS = 3000;
@@ -21,289 +19,243 @@ const TIMEOUT_BACKUP_MS = 3000;
 const STYLES = `
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --bg:#0e0e12;--surface:#161620;--surface2:#1c1c28;--border:#2a2a3a;
-  --text:#f0eeff;--muted:#9090aa;--dim:#b4b4cc;
-  --x:#e8503a;--x-dim:#3d1a16;--x-mid:#8c2a1c;
-  --o:#4a9eff;--o-dim:#0f2a4d;--o-mid:#1e5080;
-  --green:#3ecf6e;--green-dim:#0e3320;
-  --gold:#f0c040;--gold-dim:#3d2e00;
-  --red:#f04040;--red-dim:#3d0f0f;
-  --radius:14px;--radius-sm:8px;
+  --bg:#0d0e1a;--surface:#181a2c;--surface2:#20233b;--border:#353a5c;
+  --text:#f4f2ff;--muted:#8f96b8;--dim:#b9bfdc;
+  --x:#ff7a5c;--x-dim:#3a1a1c;--x-mid:#8c3a2e;
+  --o:#5bb8ff;--o-dim:#12294a;--o-mid:#2a5f96;
+  --green:#56e08a;--green-dim:#0f3524;
+  --gold:#ffc83d;--gold-dim:#3d3010;
+  --red:#ff7088;--red-dim:#4a1626;
+  --ink:#07070f;
 }
-body{font-family:'Orbitron',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;}
-.caro-app{width:100%;max-width:720px;margin:0 auto;padding:20px 16px 80px;}
+body{font-family:'VT323',ui-monospace,monospace;background:var(--bg);color:var(--text);min-height:100vh;}
+.caro-app{width:100%;max-width:720px;margin:0 auto;padding:20px 19px 80px;font-size:20px;line-height:1.2;letter-spacing:0;}
+.caro-app button,.caro-app input{font-family:inherit;letter-spacing:0;}
 
-.c-logo{text-align:center;padding:36px 0 8px;}
-.c-logo-text{font-size:56px;font-weight:800;letter-spacing:-2px;line-height:1;}
-.c-logo-x{color:var(--x);}
-.c-logo-sub{font-family:'Space Mono',monospace;font-size:13px;color:var(--dim);letter-spacing:1px;text-align:center;margin-bottom:36px;}
+/* Khung khuyết góc kiểu pixel: 4 bóng đặc, không có bóng ở góc */
+.c-card,.c-inp,.mode-card,.c-btn,.turn-bar,.score-player,.notice,.undo-bar,.undo-btn,.undo-waiting,
+.caro-board,.go-card,.lb-row,.mode-badge,.toast,.dissolved-box{
+  --fc:var(--border);--glow:0 0 0 transparent;border:0;border-radius:0;
+  box-shadow:0 -3px 0 var(--fc),0 3px 0 var(--fc),-3px 0 0 var(--fc),3px 0 0 var(--fc),var(--glow);
+}
 
-.c-card{background:linear-gradient(180deg,var(--surface),#13131c);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);}
-.c-field-label{display:block;font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);margin:0 0 6px 2px;}
-.c-card-title{font-size:12px;font-weight:600;color:var(--dim);letter-spacing:2px;text-transform:uppercase;margin-bottom:16px;}
+/* ── Quân cờ vẽ trên lưới 7×7 ── */
+.mark{display:block;flex:none;width:14px;height:14px;background:center/100% 100% no-repeat;}
+.mark-x{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff7a5c' d='M0 0h2v1h1v1h1v-1h1v-1h2v2h-1v1h-1v1h1v1h1v2h-2v-1h-1v-1h-1v1h-1v1h-2v-2h1v-1h1v-1h-1v-1h-1z'/%3E%3Cpath fill='%23d1452c' d='M0 6h2v1h-2zM5 6h2v1h-2z'/%3E%3C/svg%3E");}
+.mark-o{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%235bb8ff' fill-rule='evenodd' d='M1 0h5v1h1v5h-1v1h-5v-1h-1v-5h1zM2 2v3h3v-3z'/%3E%3Cpath fill='%232b7cc4' d='M1 6h5v1h-5z'/%3E%3C/svg%3E");}
 
-.c-inp{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);
-  color:var(--text);font-family:'Orbitron',sans-serif;font-size:14px;padding:11px 14px;min-height:46px;
-  outline:none;transition:border-color .15s;margin-bottom:10px;display:block;}
-.c-inp:focus{border-color:var(--x);}
-.c-inp::placeholder{color:var(--muted);}
-  .c-inp-mono{font-family:'Space Mono',monospace;letter-spacing:3px;font-size:13px;}
-  .c-inp-locked{opacity:.5;cursor:not-allowed;color:var(--muted);background:var(--surface2);}
+.c-logo{display:flex;justify-content:center;padding:28px 0 18px;}
+.c-logo-text{font-family:'Press Start 2P','VT323',monospace;font-weight:400;font-size:clamp(34px,10vw,52px);line-height:1;
+  text-shadow:0 6px 0 var(--border);}
+.c-logo-x{color:var(--x);text-shadow:0 6px 0 var(--x-mid),0 0 26px rgba(255,122,92,.6);}
+.c-logo-o{color:var(--o);text-shadow:0 6px 0 var(--o-mid),0 0 26px rgba(91,184,255,.6);}
+.c-logo-sub{font-size:22px;color:var(--dim);text-align:center;margin-bottom:28px;}
 
-.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;}
-.mode-card{background:var(--bg);border:2px solid var(--border);border-radius:var(--radius-sm);
-  padding:14px 12px;cursor:pointer;transition:border-color .2s,background .2s;text-align:left;
-  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;
-  color:var(--text);font:inherit;width:100%;position:relative;}
-.mode-card[aria-checked="true"]::after{content:'';position:absolute;top:10px;right:10px;width:10px;height:10px;
-  border-radius:50%;background:currentColor;box-shadow:0 0 0 3px rgba(255,255,255,.12);}
-.mode-card.sel-free::after{color:var(--x);} .mode-card.sel-block::after{color:var(--o);}
-.mode-card:hover{border-color:var(--dim);}
-.mode-card.sel-free{border-color:var(--x);background:var(--x-dim);}
-.mode-card.sel-block{border-color:var(--o);background:var(--o-dim);}
-.mode-card-title{font-size:14px;font-weight:700;margin-bottom:4px;}
-.mode-card-desc{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);line-height:1.6;}
-.mode-tag{display:inline-block;font-family:'Space Mono',monospace;font-size:11px;
-  padding:2px 8px;border-radius:20px;margin-bottom:6px;letter-spacing:.5px;}
-.mode-tag-free{background:var(--x-dim);color:var(--x);border:1px solid var(--x-mid);}
-.mode-tag-block{background:var(--o-dim);color:var(--o);border:1px solid var(--o-mid);}
+.c-card{background:var(--surface);padding:18px 20px 20px;margin-bottom:20px;}
+.c-field-label{display:block;font-size:20px;color:var(--dim);margin:0 0 6px;}
+.c-card-title{font-size:26px;font-weight:400;line-height:1;color:var(--gold);margin-bottom:14px;}
 
-.c-btn{display:block;width:100%;padding:13px 16px;min-height:46px;border-radius:var(--radius-sm);border:none;
-  cursor:pointer;font-family:'Orbitron',sans-serif;font-size:14px;font-weight:700;
-  transition:opacity .15s,transform .1s;text-align:center;}
-.c-btn:active{transform:scale(.98);}
-.c-btn:disabled{opacity:.3;cursor:not-allowed;}
-.c-btn-x{background:var(--x);color:#fff;}
-.c-btn-x:hover:not(:disabled){opacity:.85;}
-.c-btn-sec{background:transparent;color:var(--text);border:1px solid var(--border);}
-.c-btn-sec:hover:not(:disabled){background:var(--surface);}
-.c-btn-danger{background:transparent;color:var(--red);border:1px solid var(--red-dim);margin-top:8px;}
+.c-inp{width:100%;background:var(--bg);color:var(--text);font-size:22px;padding:8px 12px;min-height:46px;
+  outline:none;margin-bottom:16px;display:block;}
+.c-inp:focus{--fc:var(--x);--glow:0 0 18px rgba(255,122,92,.35);}
+.c-inp::placeholder{color:var(--muted);opacity:1;}
+.c-inp-locked{cursor:not-allowed;color:var(--dim);background:var(--surface2);}
+.caro-app .c-inp-mono{letter-spacing:4px;}
+
+.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:3px 3px 4px;}
+.mode-card{background:var(--bg);padding:14px;cursor:pointer;text-align:left;color:var(--text);width:100%;
+  display:flex;flex-direction:column;align-items:flex-start;}
+.mode-card:hover{--fc:var(--dim);}
+.mode-card.sel-free{--fc:var(--x);--glow:0 0 22px rgba(255,122,92,.35);background:var(--x-dim);}
+.mode-card.sel-block{--fc:var(--o);--glow:0 0 22px rgba(91,184,255,.35);background:var(--o-dim);}
+.mode-line{display:flex;gap:2px;width:100%;margin-bottom:10px;}
+.mode-line .mark{flex:0 1 14px;min-width:0;width:auto;height:auto;aspect-ratio:1;}
+.mode-card-title{font-size:24px;line-height:1.05;margin-bottom:4px;}
+.sel-free .mode-card-title{color:var(--x);} .sel-block .mode-card-title{color:var(--o);}
+.mode-card-desc{font-size:19px;line-height:1.1;color:var(--dim);}
+
+.c-btn{display:block;width:100%;padding:8px 16px;min-height:46px;cursor:pointer;font-size:24px;line-height:1.1;text-align:center;}
+.c-btn:active:not(:disabled){transform:translateY(3px);}
+.c-btn:disabled{--fc:var(--border);background:var(--surface2);color:var(--dim);cursor:not-allowed;}
+.c-btn-x:not(:disabled){--fc:#a8412b;background:var(--x);color:var(--ink);}
+.c-btn-x:hover:not(:disabled){--glow:0 0 24px rgba(255,122,92,.5);background:#ff967e;}
+.c-btn-sec{background:var(--surface2);color:var(--text);}
+.c-btn-sec:hover:not(:disabled){--fc:var(--o);--glow:0 0 22px rgba(91,184,255,.35);}
+.c-btn-danger{--fc:#7a2a40;background:transparent;color:var(--red);margin-top:16px;}
 .c-btn-danger:hover:not(:disabled){background:var(--red-dim);}
-.c-err{color:#ff7070;font-size:13px;font-family:'Space Mono',monospace;margin-top:8px;text-align:center;}
+.c-err{color:var(--red);font-size:22px;margin-top:8px;text-align:center;}
 
-.room-code-wrap{text-align:center;padding:6px 0 2px;}
-.room-code{background:none;border:none;border-radius:10px;padding:2px 8px;
-  font-family:'Space Mono',monospace;font-size:44px;font-weight:700;
-  letter-spacing:10px;color:var(--x);cursor:pointer;transition:opacity .15s,text-shadow .2s;
-  text-shadow:0 0 24px rgba(232,80,58,.45);}
-.room-code:hover{opacity:.85;text-shadow:0 0 32px rgba(232,80,58,.7);}
-.room-hint{text-align:center;font-size:12px;color:var(--dim);font-family:'Space Mono',monospace;margin-bottom:14px;}
-.divider{border:none;border-top:1px solid var(--border);margin:14px 0;}
+.room-code-wrap{text-align:center;padding:6px 0;}
+.caro-app .room-code{background:none;border:none;padding:6px 0 6px 10px;font-family:'Press Start 2P','VT323',monospace;
+  font-size:clamp(26px,8vw,38px);letter-spacing:8px;color:var(--x);cursor:pointer;text-shadow:0 4px 0 var(--x-mid),0 0 26px rgba(255,122,92,.55);}
+.room-code:hover{color:#ff967e;}
+.room-hint{text-align:center;color:var(--dim);margin-bottom:16px;}
+.divider{border:none;border-top:3px solid var(--surface2);margin:16px 0;}
+.mode-badge{padding:2px 12px;margin:0 auto 14px;width:fit-content;max-width:100%;text-align:center;}
+.mode-badge-free{--fc:var(--x-mid);background:var(--x-dim);color:var(--x);}
+.mode-badge-block{--fc:var(--o-mid);background:var(--o-dim);color:var(--o);}
 
-.mode-badge{display:flex;align-items:center;gap:6px;font-family:'Space Mono',monospace;
-  font-size:11px;padding:5px 12px;border-radius:20px;margin:0 auto 14px;width:fit-content;}
-.mode-badge-free{background:var(--x-dim);color:var(--x);border:1px solid var(--x-mid);}
-.mode-badge-block{background:var(--o-dim);color:var(--o);border:1px solid var(--o-mid);}
-
-.player-row{display:flex;align-items:center;gap:12px;padding:12px 10px;border-radius:var(--radius-sm);
-  border-bottom:1px solid var(--surface2);transition:background .15s;}
-.player-row:hover{background:rgba(255,255,255,0.02);}
-.player-row:last-child{border-bottom:none;}
-.av{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
-  font-size:14px;font-weight:800;flex-shrink:0;box-shadow:0 2px 10px rgba(0,0,0,.3);}
+.player-row{display:flex;align-items:center;gap:12px;padding:8px 0;}
+.av{width:42px;height:42px;display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0;overflow:hidden;}
 .av-x{background:var(--x-dim);color:var(--x);}
 .av-o{background:var(--o-dim);color:var(--o);}
-.av-empty{background:var(--surface2);color:var(--muted);}
-.p-name{font-size:15px;font-weight:600;flex:1;}
-.p-name-empty{color:var(--muted);font-weight:400;}
-.p-tag{font-size:11px;font-family:'Space Mono',monospace;padding:3px 9px;border-radius:20px;}
+.av-empty{background:var(--surface2);color:var(--dim);}
+.p-name{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;font-size:24px;flex:1;min-width:0;overflow-wrap:anywhere;}
+.p-name-empty{color:var(--muted);}
+.p-tag{font-size:19px;line-height:1;padding:3px 8px 4px;}
 .tag-host{background:var(--x-dim);color:var(--x);}
 .tag-join{background:var(--o-dim);color:var(--o);}
-.tag-wait{background:var(--surface2);color:var(--dim);}
-.tag-you{background:var(--surface2);color:var(--dim);font-size:11px;margin-left:4px;padding:2px 6px;}
-.sym-badge{font-family:'Space Mono',monospace;font-size:13px;margin-left:6px;font-weight:700;}
-.sym-x{color:var(--x);}
-.sym-o{color:var(--o);}
-.pulse{animation:cpulse 1.8s ease-in-out infinite;}
-@keyframes cpulse{0%,100%{opacity:1}50%{opacity:.3}}
+.tag-wait,.tag-you{background:var(--surface2);color:var(--dim);}
+.wait-host{text-align:center;color:var(--dim);font-size:22px;}
+.pulse{animation:cpulse 1.6s steps(4) infinite alternate;}
+@keyframes cpulse{from{opacity:1}to{opacity:.5}}
 
-.g-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
-.g-logo{font-size:20px;font-weight:800;letter-spacing:-1px;}
-.g-room{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);}
+.g-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:16px;}
+.g-logo{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;font-weight:400;}
+.g-logo .c-logo-text{font-size:22px;text-shadow:none;} .g-logo .c-logo-x,.g-logo .c-logo-o{text-shadow:none;}
+.g-mode,.g-room{font-size:21px;color:var(--dim);}
 
-/* ── Turn bar ── */
-.turn-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
-  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);
-  padding:10px 16px;margin-bottom:12px;gap:10px;}
-.turn-indicator{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;flex:1;min-width:0;}
-.turn-sym{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;
-  justify-content:center;font-size:13px;font-weight:800;flex-shrink:0;}
-.turn-sym-x{background:var(--x-dim);color:var(--x);}
-.turn-sym-o{background:var(--o-dim);color:var(--o);}
-.turn-mine{color:var(--green);}
-.turn-others{color:var(--dim);}
-.move-count{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);white-space:nowrap;}
+/* ── Thanh lượt đi ── */
+.turn-bar{display:flex;align-items:center;justify-content:space-between;background:var(--surface);
+  padding:8px 14px;margin-bottom:14px;gap:12px;}
+.turn-indicator{display:flex;align-items:center;gap:10px;font-size:24px;line-height:1.05;flex:1;min-width:0;}
+.turn-sym{width:32px;height:32px;display:grid;place-items:center;flex-shrink:0;}
+.turn-sym-x{background:var(--x-dim);} .turn-sym-o{background:var(--o-dim);}
+.turn-mine{color:var(--green);} .turn-others{color:var(--dim);min-width:0;overflow-wrap:anywhere;}
+.move-count{color:var(--dim);white-space:nowrap;}
 
-/* ── Timer ring ── */
-.timer-ring{position:relative;width:44px;height:44px;flex-shrink:0;}
-.timer-ring svg{width:100%;height:100%;}
-.timer-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  font-family:'Space Mono',monospace;font-size:11px;font-weight:700;color:var(--dim);}
+/* ── Đồng hồ vuông ── */
+.timer-ring{position:relative;width:46px;height:46px;flex-shrink:0;}
+.timer-ring svg{display:block;width:100%;height:100%;}
+.timer-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--dim);}
 .timer-mine .timer-num{color:var(--green);}
 .timer-danger .timer-num{color:var(--red);}
-.timer-danger-pulse{animation:timerPanic .45s ease-in-out infinite alternate;}
+.timer-danger-pulse{animation:timerPanic .5s steps(2) infinite alternate;}
 @keyframes timerPanic{0%{opacity:.5}100%{opacity:1}}
-.timer-bar-bg{transition:none;}
-.timer-bar-fg{transition:stroke-dasharray .95s linear,stroke .3s;}
+.timer-bar-fg{transition:stroke-dasharray .95s linear;}
 
-.score-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-bottom:14px;}
-.score-player{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 14px;}
-.score-player.my-turn{border-color:var(--green);box-shadow:0 0 0 1px var(--green),0 0 18px rgba(62,207,110,.2);}
-.score-p-name{font-size:12px;color:var(--dim);font-family:'Space Mono',monospace;margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.score-p-val{font-size:20px;font-weight:800;line-height:1;}
-.score-p-val.val-x{color:var(--x);}
-.score-p-val.val-o{color:var(--o);}
-.score-vs{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);text-align:center;}
-.score-wins{font-family:'Space Mono',monospace;font-size:12px;font-weight:600;}
+.score-bar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;margin-bottom:18px;}
+.score-player{background:var(--surface);padding:8px 12px 10px;}
+.score-player.my-turn{--fc:var(--green);--glow:0 0 22px rgba(86,224,138,.35);}
+.score-p-name{display:flex;align-items:center;gap:8px;color:var(--dim);margin-bottom:6px;white-space:nowrap;}
+.score-p-name>span:last-child{overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.score-p-val{display:flex;align-items:center;gap:8px;font-size:24px;line-height:1;white-space:nowrap;}
+.score-p-val .mark{width:21px;height:21px;}
+.val-x,.lb-score-x{color:var(--x);} .val-o,.lb-score-o{color:var(--o);}
+.score-p-val .mark{flex:none;}
+@media(max-width:360px){.score-p-val{font-size:20px;}}
+.score-vs{font-family:'Press Start 2P','VT323',monospace;font-size:14px;color:var(--dim);}
 
-.notice{text-align:center;font-family:'Space Mono',monospace;font-size:13px;
-  padding:10px 14px;border-radius:var(--radius-sm);}
-.notice-win{background:var(--green-dim);color:var(--green);border:1px solid #1e5c30;}
-.notice-lose{background:var(--red-dim);color:var(--red);border:1px solid #5a1a1a;}
-.notice-draw{background:var(--gold-dim);color:var(--gold);border:1px solid #5a4500;}
+.notice{text-align:center;font-size:22px;padding:6px 14px;}
+.notice-win{--fc:#2a7a4c;background:var(--green-dim);color:var(--green);}
+.notice-lose{--fc:#7a2a40;background:var(--red-dim);color:#ff9aab;}
+.notice-draw{--fc:#8a6a1c;background:var(--gold-dim);color:var(--gold);}
 
 /* Slot giữ chiều cao cố định cho các thông báo / xin đi lại
    → bàn cờ bên dưới không bị đẩy lên/xuống khi chúng hiện ẩn */
-.caro-status-slot{min-height:46px;display:flex;align-items:center;justify-content:center;margin-bottom:4px;}
+.caro-status-slot{min-height:56px;display:flex;align-items:center;justify-content:center;margin:0 3px 12px;}
 
-/* ── Undo bar ── */
-.undo-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
-  background:var(--gold-dim);border:1px solid var(--gold);border-radius:var(--radius-sm);
-  padding:8px 14px;gap:10px;width:100%;
-  animation:undoPop .2s cubic-bezier(.2,.8,.3,1) both;}
+/* ── Xin đi lại ── */
+.undo-bar{--fc:var(--gold);display:flex;align-items:center;justify-content:space-between;
+  background:var(--gold-dim);padding:6px 12px;gap:12px;width:100%;animation:undoPop .2s steps(4) both;}
 @keyframes undoPop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
-.undo-bar-text{font-family:'Space Mono',monospace;font-size:12px;color:var(--gold);flex:1;}
-.undo-btns{display:flex;gap:8px;flex-shrink:0;}
-.undo-btn{padding:6px 16px;min-height:40px;border-radius:8px;border:none;cursor:pointer;
-  font-family:'Orbitron',sans-serif;font-size:12px;font-weight:700;transition:opacity .15s;}
-.undo-btn:active{transform:scale(.96);}
-.undo-btn-yes{background:var(--green);color:#04210f;}
-.undo-btn-yes:hover{opacity:.85;}
-.undo-btn-no{background:transparent;color:var(--red);border:1px solid var(--red-dim);}
-.undo-btn-no:hover{background:var(--red-dim);}
+.undo-bar-text{color:var(--gold);flex:1;min-width:0;line-height:1.05;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;}
+.undo-btns{display:flex;gap:14px;flex-shrink:0;}
+.undo-btn{padding:4px 12px;white-space:nowrap;min-height:44px;cursor:pointer;font-size:22px;}
+.undo-btn:active{transform:translateY(3px);}
+.undo-btn-yes{--fc:#2a7a4c;background:var(--green);color:var(--ink);}
+.undo-btn-yes:hover{background:#83eeab;}
+.undo-btn-no{--fc:#7a2a40;background:var(--red-dim);color:#ff9aab;}
+.undo-btn-no:hover{background:#66203a;}
+.undo-waiting{--fc:#8a6a1c;text-align:center;color:var(--gold);padding:6px 14px;background:var(--gold-dim);max-width:100%;}
+.c-btn-undo{background:var(--surface);color:var(--dim);font-size:22px;min-height:44px;width:auto;}
+.c-btn-undo:hover:not(:disabled){--fc:var(--gold);color:var(--text);}
 
-.undo-waiting{text-align:center;font-family:'Space Mono',monospace;font-size:12px;
-  color:var(--gold);padding:8px 14px;border-radius:var(--radius-sm);
-  background:var(--gold-dim);border:1px solid rgba(240,192,64,.3);max-width:100%;}
-
-.c-btn-undo{background:transparent;color:var(--dim);border:1px solid var(--border);
-  font-size:12px;padding:8px 16px;min-height:40px;width:auto;}
-.c-btn-undo:hover:not(:disabled){background:var(--surface);color:var(--text);border-color:var(--gold);}
-
-/* ── Board ── */
-.board-wrap{overflow-x:auto;margin-bottom:16px;}
+/* ── Bàn cờ ── */
+.board-wrap{overflow-x:auto;margin-bottom:16px;padding:3px 0 24px;text-align:center;}
 .caro-board{
-  display:inline-grid;
-  grid-template-columns:repeat(19,var(--csz));
-  grid-template-rows:repeat(19,var(--csz));
-  --csz:32px;gap:1px;
-  background:var(--border);border:1px solid var(--border);
-  border-radius:var(--radius-sm);overflow:hidden;user-select:none;
+  --csz:32px;--msz:21px;--fc:#5b3fa8;--glow:0 0 34px rgba(140,84,255,.3);
+  display:inline-grid;vertical-align:top;margin:0 3px;
+  grid-template-columns:repeat(19,var(--csz));grid-template-rows:repeat(19,var(--csz));
+  gap:1px;background:#2c3050;user-select:none;
 }
-@media(max-width:680px){.caro-board{--csz:24px;}}
+@media(max-width:700px){.caro-board{--csz:24px;--msz:14px;}}
 /* Điện thoại: ô co vừa khít bề ngang (19 ô + 18 khe + lề) */
-@media(max-width:480px){.caro-board{--csz:calc((100vw - 52px) / 19);}}
+@media(max-width:530px){.caro-board{--csz:calc((100vw - 64px) / 19);--msz:min(14px,80%);}}
 
 .cc{
-  width:var(--csz);height:var(--csz);background:var(--surface);
-  display:flex;align-items:center;justify-content:center;
-  cursor:pointer;border:none;padding:0;color:inherit;border-radius:0;
-  font-size:calc(var(--csz) * .52);font-weight:800;
-  font-family:'Space Mono',monospace;
-  position:relative;
+  width:var(--csz);height:var(--csz);background:#15172a;display:flex;align-items:center;justify-content:center;
+  cursor:pointer;border:none;padding:0;color:inherit;border-radius:0;position:relative;
 }
-.cc:hover{background:var(--surface2);}
-.cc.cx{color:var(--x);cursor:default;}
-.cc.co{color:var(--o);cursor:default;}
-.cc.cx:hover,.cc.co:hover{background:var(--surface);}
-.cc.clast{background:#23233a;box-shadow:inset 0 0 0 1px rgba(240,192,64,.35);}
+.cc:nth-child(odd){background:#191c33;}
+.cc .mark{width:var(--msz);height:auto;aspect-ratio:1;}
+.cc:hover{background:#2a2e50;}
+.cc.cx,.cc.co{cursor:default;}
+.cc.clast{background:#3a3560;box-shadow:inset 0 0 0 2px rgba(255,200,61,.6);}
 .cc.cnodrop{cursor:not-allowed;}
-.cc:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;z-index:3;}
+.cc:focus-visible{outline:3px solid var(--gold);outline-offset:-3px;z-index:3;}
 /* Ô đang chọn (màn cảm ứng: chạm lần 1 để chọn, chạm lần 2 để đặt) */
 .cc.cpending{background:var(--green-dim);box-shadow:inset 0 0 0 2px var(--green);z-index:2;}
 .cc.cpending .mark{opacity:.55;}
-.board-hint{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);text-align:center;margin:-8px 0 12px;}
-@keyframes cplaceX{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
-@keyframes cplaceO{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}}
-.cc.canx{animation:cplaceX .2s cubic-bezier(.2,.8,.3,1) both;}
-.cc.cano{animation:cplaceO .2s cubic-bezier(.2,.8,.3,1) both;}
+.board-hint{color:var(--dim);text-align:center;margin:-16px 0 12px;}
+@keyframes cplace{0%{transform:scale(1.8);opacity:0}100%{transform:scale(1);opacity:1}}
+.cc.canx .mark,.cc.cano .mark{animation:cplace .16s steps(4) both;}
 
-.cc.cwin{
-  background:var(--gold-dim);z-index:2;
-  box-shadow:inset 0 0 0 2px var(--gold),0 0 16px rgba(240,192,64,.55);
-  animation:cwinPulse 1s ease-in-out infinite;
-}
-.cc.cwin .mark-x{filter:drop-shadow(0 0 6px var(--gold));}
-.cc.cwin .mark-o{box-shadow:0 0 10px var(--gold),inset 0 0 6px rgba(240,192,64,.4);}
-@keyframes cwinPulse{
-  0%,100%{box-shadow:inset 0 0 0 2px var(--gold),0 0 10px rgba(240,192,64,.4);transform:scale(1);}
-  50%{box-shadow:inset 0 0 0 2px var(--gold),0 0 22px rgba(240,192,64,.85);transform:scale(1.08);}
-}
+.cc.cwin{background:#5a4510;z-index:2;animation:cwinPop .2s steps(3) both,cwinPulse .5s steps(2) infinite alternate .3s;}
 @keyframes cwinPop{0%{transform:scale(.4);opacity:.3}100%{transform:scale(1);opacity:1}}
-.cc.cwin{animation:cwinPop .28s cubic-bezier(.2,.8,.3,1) both,cwinPulse 1s ease-in-out infinite .28s;}
-.cc.cwin-0{animation-delay:0s,.28s;}
-.cc.cwin-1{animation-delay:.08s,.36s;}
-.cc.cwin-2{animation-delay:.16s,.44s;}
-.cc.cwin-3{animation-delay:.24s,.52s;}
-.cc.cwin-4{animation-delay:.32s,.60s;}
-.cc.cwin-5{animation-delay:.40s,.68s;}
-.cc.cwin-6{animation-delay:.48s,.76s;}
-
-.mark{position:relative;display:block;width:62%;height:62%;}
-.mark-x::before,.mark-x::after{content:'';position:absolute;top:50%;left:0;width:100%;height:14%;
-  min-height:2px;border-radius:4px;background:var(--x);box-shadow:0 0 8px rgba(232,80,58,.45);}
-.mark-x::before{transform:translateY(-50%) rotate(45deg);}
-.mark-x::after{transform:translateY(-50%) rotate(-45deg);}
-.mark-o{border:3px solid var(--o);border-radius:50%;
-  box-shadow:0 0 8px rgba(74,158,255,.4),inset 0 0 4px rgba(74,158,255,.25);}
+@keyframes cwinPulse{
+  from{box-shadow:inset 0 0 0 2px var(--gold),0 0 10px rgba(255,200,61,.4);}
+  to{box-shadow:inset 0 0 0 2px #fff,0 0 22px rgba(255,200,61,.9);}
+}
+.cc.cwin-1{animation-delay:.08s,.3s;}
+.cc.cwin-2{animation-delay:.16s,.3s;}
+.cc.cwin-3{animation-delay:.24s,.3s;}
+.cc.cwin-4{animation-delay:.32s,.3s;}
+.cc.cwin-5{animation-delay:.40s,.3s;}
+.cc.cwin-6{animation-delay:.48s,.3s;}
 
 .gameover-wrap{padding-top:28px;}
-.go-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:28px 24px;}
-.go-icon{display:flex;justify-content:center;margin-bottom:12px;}
-.go-title{font-size:30px;font-weight:800;text-align:center;margin-bottom:4px;letter-spacing:-1px;}
-.go-sub{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);text-align:center;margin-bottom:24px;}
-.lb{margin-bottom:20px;}
-.lb-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--radius-sm);
-  background:var(--bg);margin-bottom:6px;border:1px solid transparent;}
-.lb-row.lbme{border-color:var(--green-dim);}
-.lb-rank{width:30px;height:30px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;
-  font-family:'Space Mono',monospace;font-size:13px;font-weight:700;background:var(--surface2);color:var(--dim);}
-.lb-rank.r1{background:var(--gold-dim);color:var(--gold);}
-.lb-name{flex:1;font-size:15px;font-weight:700;}
-.lb-score{font-family:'Space Mono',monospace;font-size:14px;font-weight:600;}
-.lb-score-x{color:var(--x);}
-.lb-score-o{color:var(--o);}
-.rematch-hint{font-size:12px;font-family:'Space Mono',monospace;color:var(--gold);text-align:center;margin-top:10px;}
+.go-card{--fc:#5b3fa8;--glow:0 0 34px rgba(140,84,255,.3);background:var(--surface);padding:28px 24px;}
+.go-icon{display:flex;justify-content:center;margin-bottom:14px;}
+.go-title{font-size:44px;font-weight:400;line-height:1;text-align:center;margin-bottom:6px;overflow-wrap:anywhere;}
+.go-sub{color:var(--dim);text-align:center;margin-bottom:22px;}
+.lb{margin:0 3px 24px;list-style:none;}
+.lb-row{--fc:var(--surface2);display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--bg);margin-bottom:14px;}
+.lb-row.lbme{--fc:#2a7a4c;}
+.lb-rank{width:16px;text-align:center;font-size:26px;color:var(--dim);flex-shrink:0;}
+.lb-rank.r1{color:var(--gold);}
+.lb-name{display:flex;align-items:center;gap:8px;flex:1;min-width:0;font-size:24px;line-height:1.05;overflow-wrap:anywhere;}
+.lb-you{white-space:nowrap;font-size:19px;color:var(--dim);}
+.lb-score{font-size:22px;white-space:nowrap;}
+.rematch-hint{color:var(--gold);text-align:center;margin-top:14px;}
 
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
-  background:var(--green);color:#fff;font-family:'Space Mono',monospace;
-  font-size:13px;padding:8px 18px;border-radius:20px;z-index:999;pointer-events:none;}
+@media(max-width:480px){.go-card{padding:24px 16px;}.lb-row{gap:10px;}}
 
-.dissolved-overlay{position:fixed;inset:0;background:rgba(14,14,18,.96);
+.toast{--fc:#2a7a4c;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+  background:var(--green);color:var(--ink);font-size:22px;padding:6px 18px;z-index:999;pointer-events:none;white-space:nowrap;}
+
+.dissolved-overlay{position:fixed;inset:0;background:rgba(7,7,15,.92);padding:16px;
   display:flex;align-items:center;justify-content:center;z-index:100;}
-.dissolved-box{text-align:center;padding:40px 32px;background:var(--surface);
-  border:1px solid var(--red-dim);border-radius:var(--radius);max-width:300px;}
-.dissolved-box h2{font-size:22px;font-weight:800;margin:12px 0 6px;}
-.dissolved-box p{font-size:12px;color:var(--dim);font-family:'Space Mono',monospace;margin-bottom:20px;}
-.loading-wrap{padding-top:60px;text-align:center;color:var(--dim);
-  font-family:'Space Mono',monospace;font-size:14px;}
+.dissolved-box{--fc:#7a2a40;text-align:center;padding:28px 32px;background:var(--surface);max-width:320px;}
+.dissolved-box h2{font-size:32px;font-weight:400;line-height:1;margin-bottom:8px;}
+.dissolved-box p{color:var(--dim);margin-bottom:20px;}
+.loading-wrap{padding-top:60px;text-align:center;color:var(--dim);font-size:24px;}
 
 .caro-confetti{position:fixed;inset:0;pointer-events:none;z-index:300;overflow:hidden;}
-.caro-confetti i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;
-  opacity:.9;animation:confFall linear forwards;}
-@keyframes confFall{
-  0%{transform:translateY(-20px) rotate(0deg);opacity:1;}
-  100%{transform:translateY(105vh) rotate(720deg);opacity:.9;}
-}
+.caro-confetti i{position:absolute;top:-12px;width:9px;height:9px;animation:confFall steps(40) forwards;}
+@keyframes confFall{from{transform:translateY(-20px);}to{transform:translateY(105vh);}}
 `;
 
-const SYM = { X: "✕", O: "○" };
 const NAME_MAX = 40; // khớp database.rules.json
-const CONFETTI_COLORS = ["#e8503a", "#4a9eff", "#3ecf6e", "#f0c040", "#ff5a5a"];
+const CONFETTI_COLORS = ["#ff7a5c", "#5bb8ff", "#56e08a", "#ffc83d", "#e08bff"];
 const IS_COARSE = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
 
 /* Các component dưới đây từng nằm TRONG CaroApp → bị tạo lại mỗi 500ms theo
    đồng hồ, React gỡ/gắn lại DOM: pháo giấy nhảy chỗ liên tục, vòng giờ mất transition. */
+function Mark({ sym }) {
+    return sym ? <span className={`mark mark-${sym.toLowerCase()}`} aria-hidden="true" /> : "?";
+}
+
 function DissolvedOverlay({ onLeave }) {
     return (
         <div className="dissolved-overlay">
@@ -335,42 +287,37 @@ function Confetti() {
 function TimerRing({ timeLeft, isMine }) {
     const danger = timeLeft <= 10;
     const pct = (timeLeft / TURN_SECONDS) * 100;
-    const C = 100;
-    const dash = (pct / 100) * C;
     const stroke = danger ? "var(--red)" : isMine ? "var(--green)" : "var(--dim)";
 
     return (
         <div className={`timer-ring${isMine ? " timer-mine" : ""}${danger ? " timer-danger" : ""}`}
             role="timer" aria-label={`Còn ${timeLeft} giây`}>
-            <svg viewBox="0 0 36 36" style={{ transform: "rotate(-90deg)" }} aria-hidden="true">
-                <circle className="timer-bar-bg" cx="18" cy="18" r="15.9"
-                    fill="none" stroke="var(--border)" strokeWidth="3" />
-                <circle className={`timer-bar-fg${danger ? " timer-danger-pulse" : ""}`}
-                    cx="18" cy="18" r="15.9"
-                    fill="none"
-                    stroke={stroke}
-                    strokeWidth="3"
-                    strokeDasharray={`${dash} ${C}`}
-                    strokeDashoffset="0"
-                    strokeLinecap="round"
-                />
+            <svg viewBox="0 0 46 46" aria-hidden="true">
+                <rect x="2" y="2" width="42" height="42" fill="var(--bg)" stroke="var(--border)" strokeWidth="4" />
+                <rect className={`timer-bar-fg${danger ? " timer-danger-pulse" : ""}`}
+                    x="2" y="2" width="42" height="42" fill="none" stroke={stroke} strokeWidth="4"
+                    pathLength="100" strokeDasharray={`${pct} 100`} />
             </svg>
             <span className="timer-num" aria-hidden="true">{timeLeft}</span>
         </div>
     );
 }
 
+/* Biểu tượng kết quả, vẽ theo lưới điểm ảnh */
+const RESULT_ART = {
+    win: ["..yyyyyyyy..", "yyywyyyyyoyy", "y.ywyyyyyo.y", "y.ywyyyyyo.y", "yyywyyyyyoyy", "...yyyyyo...", "....yyyo....", ".....yo.....", ".....yo.....", "...yyyyoo...", "...yyyyoo..."],
+    draw: ["rr..rr..bbbb", "rrrrrr.bbbbbb", ".rrrr..bb..bb", ".rrrr..bb..bb", "rrrrrr.bbbbbb", "rr..rr..bbbb"],
+    lose: ["..pppppppp..", ".pppppppppp.", "pppppppppppp", "ppkkppppkkpp", "ppkkppppkkpp", "pppppppppppp", "pppppppppppp", "pppkkkkkkppp", "ppkppppppkpp", ".pppppppppp.", "..pppppppp.."],
+};
+const RESULT_COLORS = { y: "var(--gold)", w: "#fff0b8", o: "#c98a12", r: "var(--x)", b: "var(--o)", p: "var(--red)", k: "var(--ink)" };
+
 function ResultIcon({ kind }) {
-    const common = { width: 60, height: 60, viewBox: "0 0 24 24", fill: "none", strokeWidth: 1.8,
-        strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, focusable: false };
-    if (kind === "win") return (
-        <svg {...common} stroke="var(--gold)"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg>
-    );
-    if (kind === "draw") return (
-        <svg {...common} stroke="var(--gold)"><path d="M4 9h16M4 15h16" /></svg>
-    );
+    const art = RESULT_ART[kind];
+    const w = Math.max(...art.map(r => r.length));
     return (
-        <svg {...common} stroke="var(--red)"><circle cx="12" cy="12" r="9" /><path d="M8.5 16c1-1.3 2.2-2 3.5-2s2.5.7 3.5 2M9 9.5h.01M15 9.5h.01" /></svg>
+        <svg width={w * 6} height={art.length * 6} viewBox={`0 0 ${w} ${art.length}`} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+            {art.flatMap((row, y) => [...row].map((ch, x) => ch !== "." && <rect key={`${x}-${y}`} x={x} y={y} width="1.02" height="1.02" fill={RESULT_COLORS[ch]} />))}
+        </svg>
     );
 }
 
@@ -527,8 +474,7 @@ export default function CaroApp() {
         if (isDraw) {
             setNotice({ text: "Hòa! Không ai thắng.", type: "draw" });
         } else if (caro.winnerRole === myRole) {
-            const reason = isTimeout && caro.timeoutLoser !== myRole ? " (đối thủ hết giờ)" : "";
-            setNotice({ text: `Bạn thắng!${reason} ${SYM[mySym]} nối được 5 quân!`, type: "win" });
+            setNotice({ text: isTimeout ? "Bạn thắng! Đối thủ hết giờ." : "Bạn thắng! Đã nối được 5 quân.", type: "win" });
             setShowConfetti(true);
             timers.push(setTimeout(() => setShowConfetti(false), 4000));
         } else {
@@ -633,7 +579,7 @@ export default function CaroApp() {
         <div className="caro-app">
             {dissolved && <DissolvedOverlay onLeave={handleLeave} />}
             <h1 className="c-logo">
-                <span className="c-logo-text" style={{ display: "block" }}><span className="c-logo-x">C</span>ARO</span>
+                <span className="c-logo-text"><span className="c-logo-x">C</span>AR<span className="c-logo-o">O</span></span>
             </h1>
             <p className="c-logo-sub">19×19 · thắng 5 · 2 người chơi · {TURN_SECONDS}s/lượt</p>
 
@@ -651,15 +597,15 @@ export default function CaroApp() {
                     <button type="button" role="radio" id={`caro-mode-${MODE_FREE}`} aria-checked={mode === MODE_FREE}
                         tabIndex={mode === MODE_FREE ? 0 : -1}
                         className={`mode-card ${mode === MODE_FREE ? "sel-free" : ""}`} onClick={() => setMode(MODE_FREE)}>
-                        <div><span className="mode-tag mode-tag-free">TỰ DO</span></div>
-                        <div className="mode-card-title" style={{ color: mode === MODE_FREE ? "var(--x)" : "var(--text)" }}>Caro Tự Do</div>
+                        <div className="mode-line">{[..."XXXXX"].map((m, i) => <Mark key={i} sym={m} />)}</div>
+                        <div className="mode-card-title">Caro Tự Do</div>
                         <div className="mode-card-desc">5 quân liên tiếp là thắng, kể cả khi bị chặn 2 đầu.</div>
                     </button>
                     <button type="button" role="radio" id={`caro-mode-${MODE_BLOCK}`} aria-checked={mode === MODE_BLOCK}
                         tabIndex={mode === MODE_BLOCK ? 0 : -1}
                         className={`mode-card ${mode === MODE_BLOCK ? "sel-block" : ""}`} onClick={() => setMode(MODE_BLOCK)}>
-                        <div><span className="mode-tag mode-tag-block">CHẶN 2 ĐẦU</span></div>
-                        <div className="mode-card-title" style={{ color: mode === MODE_BLOCK ? "var(--o)" : "var(--text)" }}>Caro Chặn 2 Đầu</div>
+                        <div className="mode-line">{[..."OXXXXXO"].map((m, i) => <Mark key={i} sym={m} />)}</div>
+                        <div className="mode-card-title">Caro Chặn 2 Đầu</div>
                         <div className="mode-card-desc">Bị chặn cả 2 đầu thì không tính thắng.</div>
                     </button>
                 </div>
@@ -724,11 +670,11 @@ export default function CaroApp() {
                             <UserAvatar name={p?.name} avatar={p?.avatar} className={`av ${p ? (idx === 0 ? "av-x" : "av-o") : "av-empty"}`} fallback={idx + 1} />
                             <div className={`p-name${!p ? " p-name-empty" : ""}`}>
                                 {p?.name ?? "Chờ..."}
-                                {p && <span className={`sym-badge sym-${sym.toLowerCase()}`}>{SYM[sym]}</span>}
+                                {p && <Mark sym={sym} />}
                                 {isMe && <span className="p-tag tag-you">bạn</span>}
                             </div>
                             <span className={`p-tag ${idx === 0 ? "tag-host" : p ? "tag-join" : "tag-wait"} ${!p ? "pulse" : ""}`}>
-                                {idx === 0 ? "host" : p ? "joined" : "waiting"}
+                                {idx === 0 ? "chủ phòng" : p ? "đã vào" : "đang chờ"}
                             </span>
                         </div>
                     );
@@ -737,15 +683,15 @@ export default function CaroApp() {
                 <hr className="divider" />
                 {myRole === "player1"
                     ? <button className="c-btn c-btn-x" onClick={handleStart} disabled={playerCount < 2}>
-                        {playerCount < 2 ? `Chờ đối thủ... (${playerCount}/2)` : "▶ Bắt đầu"}
+                        {playerCount < 2 ? `Chờ đối thủ... (${playerCount}/2)` : "Bắt đầu"}
                     </button>
-                    : <p style={{ textAlign: "center", color: "var(--dim)", fontSize: 14, fontFamily: "'Space Mono',monospace" }}>
-                        Chờ host bắt đầu...
+                    : <p className="wait-host">
+                        Chờ chủ phòng bắt đầu...
                     </p>
                 }
                 <button className="c-btn c-btn-danger" onClick={handleLeave}>Thoát phòng</button>
             </div>
-            {copiedToast && <div className="toast" role="status">✓ Đã copy link mời!</div>}
+            {copiedToast && <div className="toast" role="status">Đã copy link mời!</div>}
         </div>
     );
 
@@ -779,18 +725,17 @@ export default function CaroApp() {
                                 <li key={p.role} className={`lb-row ${p.role === myRole ? "lbme" : ""}`}
                                     aria-label={`${p.name}${p.role === myRole ? " (bạn)" : ""}, quân ${p.sym ?? "?"}: ${p.score} ván thắng`}>
                                     <span className={`lb-rank${i === 0 ? " r1" : ""}`} aria-hidden="true">{i + 1}</span>
-                                    <UserAvatar name={p.name} avatar={p?.avatar} className="av av-x" style={{ width: 30, height: 30, fontSize: 12 }} />
+                                    <UserAvatar name={p.name} avatar={p?.avatar} className="av av-x" style={{ width: 32, height: 32 }} />
                                     <span className="lb-name">
-                                        {p.sym && <span style={{ color: p.sym === "X" ? "var(--x)" : "var(--o)", marginRight: 6, fontSize: 16 }}>{SYM[p.sym]}</span>}
-                                        {p.name}
-                                        {p.role === myRole && <span style={{ fontSize: 11, color: "var(--dim)", fontFamily: "'Space Mono',monospace", marginLeft: 4 }}>(bạn)</span>}
+                                        {p.sym && <Mark sym={p.sym} />}
+                                        <span>{p.name}{p.role === myRole && <span className="lb-you"> (bạn)</span>}</span>
                                     </span>
                                     <span className={`lb-score lb-score-${(p.sym || "x").toLowerCase()}`}>{p.score} thắng</span>
                                 </li>
                             ))}
                         </ol>
-                        <button className="c-btn c-btn-x" onClick={handleRematch} disabled={!!myRematch} style={{ marginBottom: 8 }}>
-                            {myRematch ? "Đã sẵn sàng ✓" : "Chơi lại"}
+                        <button className="c-btn c-btn-x" onClick={handleRematch} disabled={!!myRematch}>
+                            {myRematch ? "Đã sẵn sàng" : "Chơi lại"}
                         </button>
                         <button className="c-btn c-btn-danger" onClick={handleLeave}>Về trang chủ</button>
                         {myRematch && <p className="rematch-hint" role="status">{rematchCount}/{playerCount} người sẵn sàng...</p>}
@@ -830,8 +775,8 @@ export default function CaroApp() {
 
             <div className="g-head">
                 <h1 className="g-logo">
-                    <span className="c-logo-x">C</span>ARO
-                    <span style={{ fontSize: 12, color: "var(--dim)", fontFamily: "'Space Mono',monospace", fontWeight: 400, marginLeft: 8 }}>{modeLabel}</span>
+                    <span className="c-logo-text"><span className="c-logo-x">C</span>AR<span className="c-logo-o">O</span></span>
+                    <span className="g-mode">{modeLabel}</span>
                 </h1>
                 <div className="g-room">#{roomId}</div>
             </div>
@@ -839,28 +784,24 @@ export default function CaroApp() {
             {/* Scores */}
             <div className="score-bar">
                 <div className={`score-player ${myRole === turnRole ? "my-turn" : ""}`}>
-                    <div className="score-p-name" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <UserAvatar name={players?.[myRole]?.name} avatar={players?.[myRole]?.avatar} className="av av-x" style={{ width: 20, height: 20, fontSize: 10 }} />
-                        {players?.[myRole]?.name} (bạn)
+                    <div className="score-p-name">
+                        <UserAvatar name={players?.[myRole]?.name} avatar={players?.[myRole]?.avatar} className="av av-x" style={{ width: 24, height: 24, fontSize: 20 }} />
+                        <span>{players?.[myRole]?.name} (bạn)</span>
                     </div>
                     <div className={`score-p-val val-${(mySym || "x").toLowerCase()}`}>
-                        {SYM[mySym] ?? "?"}
-                        <span className="score-wins" style={{ color: mySym === "X" ? "var(--x)" : "var(--o)", marginLeft: 6 }}>
-                            {players?.[myRole]?.score ?? 0}W
-                        </span>
+                        <Mark sym={mySym} />
+                        <span>{players?.[myRole]?.score ?? 0} thắng</span>
                     </div>
                 </div>
                 <div className="score-vs">VS</div>
                 <div className={`score-player ${opponentRole === turnRole ? "my-turn" : ""}`}>
-                    <div className="score-p-name" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <UserAvatar name={players?.[opponentRole]?.name} avatar={players?.[opponentRole]?.avatar} className="av av-o" style={{ width: 20, height: 20, fontSize: 10 }} />
-                        {players?.[opponentRole]?.name ?? "..."}
+                    <div className="score-p-name">
+                        <UserAvatar name={players?.[opponentRole]?.name} avatar={players?.[opponentRole]?.avatar} className="av av-o" style={{ width: 24, height: 24, fontSize: 20 }} />
+                        <span>{players?.[opponentRole]?.name ?? "..."}</span>
                     </div>
                     <div className={`score-p-val val-${(opponentSym || "o").toLowerCase()}`}>
-                        {SYM[opponentSym] ?? "?"}
-                        <span className="score-wins" style={{ color: opponentSym === "X" ? "var(--x)" : "var(--o)", marginLeft: 6 }}>
-                            {players?.[opponentRole]?.score ?? 0}W
-                        </span>
+                        <Mark sym={opponentSym} />
+                        <span>{players?.[opponentRole]?.score ?? 0} thắng</span>
                     </div>
                 </div>
             </div>
@@ -875,7 +816,7 @@ export default function CaroApp() {
             {/* Turn bar */}
             <div className="turn-bar">
                 <div className="turn-indicator">
-                    <div className={`turn-sym turn-sym-${(turnSym || "x").toLowerCase()}`} aria-hidden="true">{SYM[turnSym] ?? "?"}</div>
+                    <div className={`turn-sym turn-sym-${(turnSym || "x").toLowerCase()}`} aria-hidden="true"><Mark sym={turnSym} /></div>
                     <span className={isMeTurn ? "turn-mine" : "turn-others"}>
                         {isMeTurn ? "Lượt của bạn" : `${turnName} đang đi...`}
                     </span>
@@ -893,7 +834,7 @@ export default function CaroApp() {
                 {opponentRequesting && (
                     <div className="undo-bar" role="group" aria-label="Yêu cầu đi lại">
                         <span className="undo-bar-text">
-                            ↩ {players?.[undoRequest]?.name} xin đi lại nước vừa rồi
+                            {players?.[undoRequest]?.name} xin đi lại nước vừa rồi
                         </span>
                         <div className="undo-btns">
                             <button className="undo-btn undo-btn-yes" onClick={() => handleRespondUndo(true)}>Đồng ý</button>
@@ -904,13 +845,13 @@ export default function CaroApp() {
 
                 {/* Mình đang chờ đối thủ phản hồi */}
                 {iAmRequesting && (
-                    <div className="undo-waiting pulse" role="status">↩ Đang chờ đối thủ chấp nhận đi lại...</div>
+                    <div className="undo-waiting pulse" role="status">Đang chờ đối thủ chấp nhận đi lại...</div>
                 )}
 
                 {/* Nút xin đi lại */}
                 {canRequestUndo && (
                     <button className="c-btn c-btn-undo" onClick={handleRequestUndo}>
-                        ↩ Xin đi lại
+                        Xin đi lại
                     </button>
                 )}
             </div>
@@ -952,10 +893,7 @@ export default function CaroApp() {
                                     ].join(" ")}
                                     onClick={() => handleCellClick(ri, ci)}
                                 >
-                                    {isX ? <span className="mark mark-x" aria-hidden="true" />
-                                        : isO ? <span className="mark mark-o" aria-hidden="true" />
-                                        : isPending ? <span className={`mark mark-${(mySym || "x").toLowerCase()}`} aria-hidden="true" />
-                                        : ""}
+                                    {isX || isO ? <Mark sym={val} /> : isPending ? <Mark sym={mySym || "X"} /> : null}
                                 </button>
                             );
                         })
@@ -967,7 +905,7 @@ export default function CaroApp() {
                 <p className="board-hint">Chạm 1 lần để chọn ô, chạm lại ô đó để đặt quân.</p>
             )}
 
-            {copiedToast && <div className="toast" role="status">✓ Đã copy!</div>}
+            {copiedToast && <div className="toast" role="status">Đã copy!</div>}
         </div>
     );
 }

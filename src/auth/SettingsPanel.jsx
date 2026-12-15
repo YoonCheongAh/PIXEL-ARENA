@@ -3,66 +3,44 @@ import { useAuth } from "./AuthContext";
 import UserAvatar from "../components/UserAvatar";
 
 const STS = `
-  .pa-modal-backdrop {
-    position: fixed; inset: 0; z-index: 500;
-    background: rgba(5,5,10,0.72); backdrop-filter: blur(6px);
-    display: flex; align-items: center; justify-content: center;
-    padding: 20px;
+  .pa-modal-backdrop { position: fixed; inset: 0; z-index: 500; background: rgba(7,7,15,.8); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .pa-modal, .pa-close, .pa-avatar, .pa-input, .pa-btn, .pa-err {
+    --fc: #353a5c; --glow: 0 0 0 transparent; border: 0;
+    box-shadow: 0 -3px 0 var(--fc), 0 3px 0 var(--fc), -3px 0 0 var(--fc), 3px 0 0 var(--fc), var(--glow);
   }
   .pa-modal {
-    width: 100%; max-width: 340px;
-    background: linear-gradient(180deg, #16161f, #0e0e16);
-    border: 1px solid rgba(255,255,255,.1); border-radius: 18px;
-    padding: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.6);
-    animation: paIn .25s ease;
+    --px-ink: #07070f; --px-dim: #b9bfdc; --px-acc: #ffc83d; --fc: #5b3fa8; --glow: 0 0 40px rgba(140,84,255,.35);
+    width: 100%; max-width: 380px; max-height: 100%; overflow: auto; padding: 20px; color: #fff; background: #181a2c;
+    font-family: 'VT323', ui-monospace, monospace; font-size: 20px; line-height: 1.2; letter-spacing: 0; animation: paIn .2s steps(4);
   }
-  @keyframes paIn { from{opacity:0; transform:translateY(14px) scale(.97);} to{opacity:1; transform:none;} }
-  .pa-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
-  .pa-title { font-family:'Press Start 2P',cursive; font-weight:400; font-size:12px; color:#f2f0ec; letter-spacing:1px; }
-  .pa-close { background:none; border:1px solid rgba(255,255,255,.12); color:#a0a0b4; border-radius:10px; width:40px; height:40px; display:grid; place-items:center; cursor:pointer; }
-  .pa-close:hover { color:#fff; border-color:rgba(255,255,255,.3); }
-  .pa-profile { display:flex; align-items:center; gap:14px; margin-bottom:20px; }
-  .pa-avatar {
-    width:64px; height:64px; border-radius:50%; flex-shrink:0;
-    display:flex; align-items:center; justify-content:center;
-    font-size:24px; font-weight:800; color:#00e5a0;
-    background:linear-gradient(135deg,#0f3d2e,#155c45);
-    box-shadow:inset 0 0 0 2px rgba(255,255,255,.08);
-  }
-  .pa-identity { min-width:0; }
-  .pa-name-view { font-family:'Orbitron',sans-serif; font-size:15px; font-weight:800; color:#f2f0ec; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .pa-badge { font-family:'Space Mono',monospace; font-size:11px; margin-top:4px; letter-spacing:1px; }
-  .pa-badge-google { color:#7aa7ff; }
-  .pa-badge-anon { color:#64d96a; }
-  .pa-label { display:block; font-family:'Space Mono',monospace; font-size:11px; color:#a0a0b4; text-transform:uppercase; letter-spacing:1.5px; margin-bottom:8px; }
-  .pa-input {
-    width:100%; background:rgba(7,7,12,.7); border:1px solid #2a2a35;
-    border-radius:10px; color:#f2f0ec; font-family:'Space Mono',monospace;
-    font-size:16px; padding:11px 12px; outline:none; margin-bottom:6px; min-height:44px;
-  }
-  .pa-input:focus:not(:disabled){ border-color:#00e5a0; box-shadow:0 0 0 3px rgba(0,229,160,.15); }
-  .pa-input:disabled {
-    opacity:.45; cursor:not-allowed; color:#7a7a92;
-    background:rgba(30,30,40,.4);
-  }
-  .pa-btn {
-    width:100%; display:block; padding:12px; min-height:44px; border-radius:10px; border:none;
-    font-family:'Orbitron',sans-serif; font-size:12px; font-weight:700; cursor:pointer;
-    transition:filter .15s, transform .1s;
-  }
-  .pa-btn:active{ transform:scale(.98); }
-  .pa-btn-google { background:linear-gradient(120deg,#4285F4,#2b7ae9); color:#fff; margin-bottom:8px; }
-  .pa-btn-save { background:linear-gradient(120deg,#00e5a0,#25c089); color:#052; margin-bottom:8px; }
-  .pa-btn-google:disabled, .pa-btn-save:disabled { opacity:.5; cursor:not-allowed; }
-  .pa-btn-ghost { background:rgba(255,255,255,.04); color:#e05c5c; border:1px solid rgba(224,92,92,.3); }
-  .pa-hint { font-family:'Space Mono',monospace; font-size:11px; color:#8a8aa2; margin-bottom:12px; text-align:right; }
-  .pa-modal :focus-visible { outline:2px solid #00e5a0; outline-offset:2px; }
-  .pa-btn:hover:not(:disabled) { filter:brightness(1.08); }
-  .pa-btn-ghost:disabled { opacity:.5; cursor:not-allowed; }
-  @media (prefers-reduced-motion: reduce) { .pa-modal { animation:none; } }
-  .pa-err { font-family:'Space Mono',monospace; font-size:11px; color:#ff7676; margin:10px 0 0; text-align:center; }
-  .pa-success { font-family:'Space Mono',monospace; font-size:11px; color:#64d96a; margin:10px 0 0; text-align:center; }
-  .pa-note { font-family:'Space Mono',monospace; font-size:11px; color:#8a8aa2; line-height:1.6; margin-top:16px; text-align:center; }
+  @keyframes paIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  .pa-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .pa-title { font-size: 30px; font-weight: 400; line-height: 1; color: var(--px-acc); }
+  .pa-close { width: 44px; height: 44px; display: grid; place-items: center; color: #fff; background: #262a46; cursor: pointer; }
+  .pa-close:hover { background: #333860; }
+  .pa-profile { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .pa-avatar { width: 72px; height: 72px; flex: none; display: grid; place-items: center; font-size: 40px; color: var(--px-ink); background: var(--px-acc); }
+  .pa-identity { min-width: 0; }
+  .pa-name-view { font-size: 26px; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pa-badge { color: var(--px-dim); }
+  .pa-label { display: block; color: var(--px-dim); margin-bottom: 4px; }
+  .pa-input { width: 100%; min-height: 48px; padding: 6px 12px; font: inherit; font-size: 22px; color: #fff; background: #0d0e1a; border-radius: 0; outline: none; }
+  .pa-input::placeholder { color: #97a1bf; }
+  .pa-input:focus { --fc: var(--px-acc); }
+  .pa-hint { margin: 2px 0 10px; text-align: right; color: var(--px-dim); }
+  .pa-btn { display: block; width: 100%; min-height: 48px; padding: 8px 16px; margin-bottom: 14px; font: inherit; font-size: 22px; color: #fff; background: #262a46; cursor: pointer; }
+  .pa-btn:hover:not(:disabled) { background: #333860; }
+  .pa-btn:active:not(:disabled) { transform: translateY(3px); }
+  .pa-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .pa-btn-save { color: var(--px-ink); background: var(--px-acc); --fc: #a87400; }
+  .pa-btn-save:hover:not(:disabled) { background: #ffce52; }
+  .pa-btn-ghost { background: #4a1626; --fc: #a03350; }
+  .pa-btn-ghost:hover:not(:disabled) { background: #66203a; }
+  .pa-modal :focus-visible { outline: 3px solid #fff; outline-offset: 5px; }
+  .pa-err { margin-top: 8px; padding: 6px 10px; background: #4a1626; --fc: #a03350; }
+  .pa-success { margin-top: 6px; text-align: center; color: #d7ec7a; }
+  .pa-note { margin-top: 10px; color: var(--px-dim); }
+  @media (prefers-reduced-motion: reduce) { .pa-modal { animation: none; } }
 `;
 
 /* Khớp với database.rules.json (users/$uid/name ≤ 40) */
@@ -148,8 +126,8 @@ export default function SettingsPanel({ onClose }) {
         <div className="pa-head">
           <h2 className="pa-title" id="pa-title">Cài đặt</h2>
           <button className="pa-close" onClick={onClose} aria-label="Đóng cài đặt">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" focusable="false">
-              <path d="M18 6 6 18M6 6l12 12" />
+            <svg width="18" height="18" viewBox="0 0 9 9" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+              <path d="M0 0h2v1h1v1h1v1h1v-1h1v-1h1v-1h2v2h-1v1h-1v1h-1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1h-1v1h-1v1h-1v1h-2v-2h1v-1h1v-1h1v-1h-1v-1h-1v-1h-1z" />
             </svg>
           </button>
         </div>
@@ -158,8 +136,8 @@ export default function SettingsPanel({ onClose }) {
           <UserAvatar name={displayName} avatar={avatar} className="pa-avatar" />
           <div className="pa-identity">
             <div className="pa-name-view">{displayName || "Người chơi ẩn danh"}</div>
-            <div className={`pa-badge ${isGoogle ? "pa-badge-google" : "pa-badge-anon"}`}>
-              {isGoogle ? "● GOOGLE ACCOUNT" : "● ANONYMOUS"}
+            <div className="pa-badge">
+              {isGoogle ? "Tài khoản Google" : "Đang chơi ẩn danh"}
             </div>
           </div>
         </div>

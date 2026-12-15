@@ -1,3 +1,7 @@
+import PixelFace from "./PixelFace";
+
+const DEFAULT_AVATAR = "/none.png"; // AuthContext: người chưa có ảnh riêng
+
 /**
  * Renders a player avatar. If an image URL (e.g. Google photo) is provided it
  * shows the image, otherwise it falls back to the first letter of the name.
@@ -5,6 +9,11 @@
  * avatar look.
  */
 export default function UserAvatar({ name = "", avatar = "", className = "", style = {}, imgStyle = {}, fallback = "" }) {
+  if (avatar === DEFAULT_AVATAR) {
+    return (
+      <span className={className} style={{ ...style, overflow: "hidden", padding: 0 }}><PixelFace name={name} /></span>
+    );
+  }
   if (avatar) {
     return (
       <span className={className} style={{ ...style, overflow: "hidden", padding: 0 }}>
