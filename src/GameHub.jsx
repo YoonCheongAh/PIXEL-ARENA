@@ -4,6 +4,7 @@ import { useAuth } from "./auth/AuthContext";
 import SettingsPanel from "./auth/SettingsPanel";
 import UserAvatar from "./components/UserAvatar";
 import PixelScene from "./hub/PixelScene";
+import PlayCard from "./TienLen/PlayCard";
 import PixelSprite from "./SkyWar/PixelSprite";
 
 /* Mỗi game là một chunk riêng — chỉ tải khi người chơi mở game đó */
@@ -16,6 +17,7 @@ const GAME_LOADERS = {
   scribble: () => import("./Scribble/ScribbleApp"),
   neonhop: () => import("./NeonHop/NeonHopApp"),
   skywar: () => import("./SkyWar/SkyWarApp"),
+  tienlen: () => import("./TienLen/TienLenApp"),
 };
 const App = lazy(GAME_LOADERS.wordchain);
 const WordleApp = lazy(GAME_LOADERS.wordle);
@@ -25,6 +27,7 @@ const ExplodingKitten = lazy(GAME_LOADERS.explodingkitten);
 const ScribbleApp = lazy(GAME_LOADERS.scribble);
 const NeonHopApp = lazy(GAME_LOADERS.neonhop);
 const SkyWarApp = lazy(GAME_LOADERS.skywar);
+const TienLenApp = lazy(GAME_LOADERS.tienlen);
 
 /* Tải trước chunk khi hover/focus card để bấm vào gần như mở ngay */
 function preloadGame(id) {
@@ -161,6 +164,10 @@ const HUB_STYLES = `
   .swt-shot { position: absolute; width: 14px; height: 6px; background: #ffbd20; box-shadow: 0 0 10px #ffbd20; rotate: var(--r); }
   @keyframes swt-fly { from { translate: 0 0; } to { translate: 0 -6px; } }
 
+  /* ── Tiến Lên thumb ── */
+  .tlt-thumb { height: 100%; display: flex; justify-content: center; align-items: center; background: #10382b conic-gradient(#14432f 25%, transparent 0 50%, #14432f 0 75%, transparent 0) 0 0/16px 16px; }
+  .tlt-card { width: 63px; margin: 0 -13px; transform: translateY(calc(6px + var(--i) * var(--i) * 4px)) rotate(calc(var(--i) * 10deg)); }
+
   /* ── Bìa cũ: Cờ Cá Ngựa, Neon Hop, và ảnh của Exploding Kitten, Scribble It ── */
   .gh-thumb-img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .9; }
   .gh-thumb-dark { height: 100%; display: grid; place-items: center; background:
@@ -259,6 +266,7 @@ const HUB_STYLES = `
     .gh-card-head { flex-direction: column; gap: 0; }
     .gh-card-title { font-size: 24px; }
     .gh-card-desc { font-size: 18px; }
+    .tlt-card { width: 42px; margin: 0 -8px; }
     .gh-play-pill { font-size: 19px; padding: 0 6px 1px; }
   }
 `;
@@ -332,10 +340,17 @@ const GAMES = [
     players: "2–4",
     accent: "#5bd0f8",
   },
+  {
+    id: "tienlen",
+    title: "Tiến Lên",
+    desc: "Luật miền Nam hoặc miền Bắc · tính điểm theo lá",
+    players: "2–4",
+    accent: "#ff6f91",
+  },
 ];
 
-const GAME_COMPONENTS = { wordchain: App, wordle: WordleApp, ludo: LudoApp, caro: CaroApp, explodingkitten: ExplodingKitten, scribble: ScribbleApp, neonhop: NeonHopApp, skywar: SkyWarApp };
-const GAME_NAMES = { wordchain: "Word Chain", wordle: "Wordle", ludo: "Cờ Cá Ngựa", caro: "Cờ Caro", explodingkitten: "Exploding Kitten", scribble: "Scribble It", neonhop: "Neon Hop", skywar: "Sky War" };
+const GAME_COMPONENTS = { wordchain: App, wordle: WordleApp, ludo: LudoApp, caro: CaroApp, explodingkitten: ExplodingKitten, scribble: ScribbleApp, neonhop: NeonHopApp, skywar: SkyWarApp, tienlen: TienLenApp };
+const GAME_NAMES = { wordchain: "Word Chain", wordle: "Wordle", ludo: "Cờ Cá Ngựa", caro: "Cờ Caro", explodingkitten: "Exploding Kitten", scribble: "Scribble It", neonhop: "Neon Hop", skywar: "Sky War", tienlen: "Tiến Lên" };
 
 /* ── Resume game đang mở sau khi F5 ── */
 const ACTIVE_GAME_KEY = "gh_active_game";
@@ -437,12 +452,18 @@ function SkyWarThumb() {
   );
 }
 
+// Xòe bài: 10 J Q K A cơ
+function TienLenThumb() {
+  return <div className="tlt-thumb">{[31, 35, 39, 43, 47].map((c, i) => <PlayCard key={c} c={c} className="tlt-card" style={{ "--i": i - 2 }} />)}</div>;
+}
+
 const COVERS = {
   ludo: <div className="gh-thumb-dark"><LudoThumb /></div>,
   explodingkitten: <img className="gh-thumb-img" src="/Resources/exploding kitten/thumbnail.webp" alt="" />,
   scribble: <img className="gh-thumb-img" src="/scribble-it/scribble-it-background.webp" alt="" />,
   neonhop: <NeonHopThumb />,
   skywar: <SkyWarThumb />,
+  tienlen: <TienLenThumb />,
 };
 
 /* ─────────────────────────────────────────────

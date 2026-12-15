@@ -14,6 +14,7 @@ export const GAME_SLUGS = {
   scribble: "scribble",
   neonhop: "neon-hop",
   skywar: "sky-war",
+  tienlen: "tien-len",
 };
 
 const SLUG_TO_GAME = Object.fromEntries(
