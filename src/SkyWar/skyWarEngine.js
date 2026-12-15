@@ -1,128 +1,155 @@
 /* ─────────────────────────────────────────────
    Sky War — va chạm, vật phẩm, vẽ (thuần, không React)
-   Toạ độ thế giới cố định 1280×720, nhìn ngang; canvas tự scale.
-   Địa hình và giao diện từng bản đồ nằm ở skyWarMaps.js.
+   Nhìn từ trên xuống, toạ độ thế giới cố định 1280×720; canvas tự scale.
+   Mọi thứ vẽ theo lưới điểm ảnh PX×PX cho khớp sprite.
+   Bản đồ nằm ở skyWarMaps.js, sprite ở skyWarSprites.js.
 ───────────────────────────────────────────── */
 import { getMap } from "./skyWarMaps";
+import { fract, hash, paintPeaks } from "./skyWarPeaks";
+import { PX, SHIP_FIT, makeCanvas, cached, sprite, silhouette, recolorTiles, fromRows } from "./skyWarSprites";
 
 export const W = 1280;
 export const H = 720;
 
 export const MAX_HP = 100;
-export const PLANE_R = 16;
+export const PLANE_R = 20;          // chỉ để giữ máy bay trong khung; va chạm dùng hitbox bên dưới
+export const SHIELD_R = 42;         // bán kính bong bóng khiên, đúng bằng vòng vẽ
 export const ACCEL = 1000;          // px/s²
 export const MAX_SPEED = 290;       // px/s
 export const DRAG = 2.4;            // giảm tốc khi nhả phím
 export const AIM_SPEED = 11;        // rad/s — mũi máy bay quay dần về phía con trỏ chuột
-export const BULLET_SPEED = 640;
 export const BULLET_LIFE = 1.3;     // s
-export const BULLET_DMG = 10;
-export const TERRAIN_DMG = 3;
-export const TERRAIN_HIT_COOLDOWN = 0.7; // s — không trừ máu liên tục khi cọ vào núi
-export const COLLIDE_DMG = 50;      // 2 máy bay đâm nhau: mỗi bên mất 50 máu
-export const COLLIDE_COOLDOWN = 1;  // s — một cú va chạm chỉ tính 1 lần
-export const FIRE_CD = 1;           // mặc định 1 viên/giây (chủ phòng chỉnh được)
+export const BUMP_COOLDOWN = 0.7;   // s — tiếng và bụi khi cọ vào núi không lặp liên tục
 export const RAPID_MULT = 0.4;      // item bắn nhanh: thời gian nạp còn 40% (nhanh gấp 2,5 lần)
 export const TRIPLE_SPREAD = 0.16;  // rad
-export const AMMO_START = 40;       // đạn mỗi ván
-export const AMMO_MAX = 80;
-export const AMMO_PICK = 25;        // hộp đạn +25
 
-export const SLOTS = ["player1", "player2", "player3", "player4"];
-
-export const COLORS = {
-  player1: { body: "#ef476f", dark: "#a8294a", light: "#ff9fb5", label: "Đỏ" },
-  player2: { body: "#3a86ff", dark: "#1f4fa8", light: "#9cc2ff", label: "Xanh dương" },
-  player3: { body: "#2ec27e", dark: "#1b7a4e", light: "#8ce8bb", label: "Xanh lá" },
-  player4: { body: "#ffbe0b", dark: "#b07f00", light: "#ffe07a", label: "Vàng" },
-};
-
-export const SPAWNS = {
-  player1: { x: 110, y: 150, a: 0 },
-  player2: { x: 1170, y: 150, a: Math.PI },
-  player3: { x: 110, y: 380, a: 0 },
-  player4: { x: 1170, y: 380, a: Math.PI },
-};
+const INK = "#2a2f42";
+const snap = v => Math.round(v / PX) * PX;
+const wrap = (v, m) => ((v % m) + m) % m;
 
 /* ─────────────────────────────────────────────
-   ĐỊA HÌNH (theo bản đồ)
+   ĐỊA HÌNH: chỉ núi cao mới cản
 ───────────────────────────────────────────── */
-function polyY(pts, x) {
-  if (x <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) {
-    const [x1, y1] = pts[i];
-    if (x <= x1) {
-      const [x0, y0] = pts[i - 1];
-      return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
-    }
-  }
-  return pts[pts.length - 1][1];
-}
-
-export function groundY(map, x) {
-  return polyY(map.ground, x);
-}
-
-/** Va chạm địa hình cho vật tròn bán kính r. Trả về pháp tuyến {nx, ny} (hướng ra chỗ trống) hoặc null. */
+/** Va chạm núi cho vật tròn bán kính r. Trả về pháp tuyến {nx, ny} (hướng ra chỗ trống) hoặc null. */
 export function terrainHit(map, x, y, r) {
-  const gy = polyY(map.ground, x);
-  if (y + r > gy) {
-    const slope = (polyY(map.ground, x + 4) - polyY(map.ground, x - 4)) / 8;
-    const len = Math.hypot(slope, 1);
-    return { nx: slope / len, ny: -1 / len };
-  }
-  if (map.ceiling) {
-    const cy = polyY(map.ceiling, x);
-    if (y - r < cy) {
-      const slope = (polyY(map.ceiling, x + 4) - polyY(map.ceiling, x - 4)) / 8;
-      const len = Math.hypot(slope, 1);
-      return { nx: -slope / len, ny: 1 / len };
-    }
-  }
-  for (const is of map.islands) {
-    const dx = (x - is.x) / (is.rx + r);
-    const dy = (y - is.y) / (is.ry + r);
-    if (dx * dx + dy * dy < 1) {
-      const gx = dx / (is.rx + r);
-      const gyy = dy / (is.ry + r);
-      const len = Math.hypot(gx, gyy) || 1;
-      return { nx: gx / len, ny: gyy / len };
+  for (const p of map.peaks) {
+    const n = p.n ?? 2;
+    const dx = (x - p.x) / (p.rx + r);
+    const dy = (y - p.y) / (p.ry + r);
+    if (Math.abs(dx) ** n + Math.abs(dy) ** n < 1) {
+      const gx = (Math.sign(dx) * Math.abs(dx) ** (n - 1)) / (p.rx + r);
+      const gy = (Math.sign(dy) * Math.abs(dy) ** (n - 1)) / (p.ry + r);
+      const len = Math.hypot(gx, gy);
+      return len ? { nx: gx / len, ny: gy / len } : { nx: 1, ny: 0 };
     }
   }
   return null;
 }
 
-export function bulletBlocked(map, x, y) {
+function bulletBlocked(map, x, y) {
   if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return true;
-  if (y > polyY(map.ground, x)) return true;
-  if (map.ceiling && y < polyY(map.ceiling, x)) return true;
-  for (const is of map.islands) {
-    const dx = (x - is.x) / is.rx;
-    const dy = (y - is.y) / is.ry;
-    if (dx * dx + dy * dy < 1) return true;
+  return terrainHit(map, x, y, 0) !== null;
+}
+
+/** Điểm đầu tiên trên đường đạn bị núi/mép chặn, hoặc null */
+export function pathBlocked(map, x0, y0, x1, y1) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6));
+  for (let i = 1; i <= n; i++) {
+    const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n;
+    if (bulletBlocked(map, x, y)) return { x, y };
   }
-  return false;
+  return null;
+}
+
+/* ─────────────────────────────────────────────
+   HITBOX THEO DÁNG MÁY BAY
+   Hai "viên nang" xoay theo mũi: thân (dọc) và cánh (ngang), đo từ sprite.
+   Đang có khiên thì hitbox là cả bong bóng khiên.
+   Mọi kiểu máy bay to bằng nhau cho công bằng, chỉ khác vị trí cánh (p.ship).
+───────────────────────────────────────────── */
+// [tiến, ngang] của hai đầu + bán kính, đơn vị thế giới
+const HULL = [
+  { a: [16, 0], b: [-16, 0], r: 8 },    // thân
+  { a: [0, 20], b: [0, -20], r: 11 },   // cánh, dời theo WING_AT
+];
+// cánh nằm trước (+) hay sau (-) tâm bao nhiêu, đo từ 12 sprite
+const WING_AT = [-2, -2, -2, -2, 8, 5, 3, 0, 2, 5, 4, 2];
+
+function pointSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const l2 = dx * dx + dy * dy;
+  const u = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+  return Math.hypot(px - ax - u * dx, py - ay - u * dy);
+}
+
+function segSeg([ax, ay, bx, by], [cx, cy, dx, dy]) {
+  const side = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px);
+  if (side(ax, ay, bx, by, cx, cy) * side(ax, ay, bx, by, dx, dy) < 0
+    && side(cx, cy, dx, dy, ax, ay) * side(cx, cy, dx, dy, bx, by) < 0) return 0; // cắt nhau
+  return Math.min(
+    pointSeg(ax, ay, cx, cy, dx, dy), pointSeg(bx, by, cx, cy, dx, dy),
+    pointSeg(cx, cy, ax, ay, bx, by), pointSeg(dx, dy, ax, ay, bx, by),
+  );
+}
+
+/** Hitbox của máy bay {x, y, a, sh, ship} thành các đoạn thẳng có bán kính */
+function hitShapes(p) {
+  if (p.sh > 0) return [{ seg: [p.x, p.y, p.x, p.y], r: SHIELD_R }];
+  const c = Math.cos(p.a), s = Math.sin(p.a);
+  const wing = WING_AT[(p.ship ?? 0) % 12]; // 12..23 là bản xám của 0..11
+  return HULL.map(({ a, b, r }, i) => {
+    const f = i ? wing : 0;
+    const a0 = a[0] + f, b0 = b[0] + f;
+    return { seg: [p.x + a0 * c - a[1] * s, p.y + a0 * s + a[1] * c, p.x + b0 * c - b[1] * s, p.y + b0 * s + b[1] * c], r };
+  });
+}
+
+/** Khoảng hở giữa hai máy bay; âm = đang chồng lên nhau */
+export function planeGap(p, q) {
+  if (Math.hypot(p.x - q.x, p.y - q.y) > 100) return 100;
+  let gap = Infinity;
+  const other = hitShapes(q);
+  for (const m of hitShapes(p)) for (const n of other) gap = Math.min(gap, segSeg(m.seg, n.seg) - m.r - n.r);
+  return gap;
+}
+
+/** Vật tròn bán kính r đi từ (x0,y0) đến (x1,y1) có quẹt vào máy bay không */
+export function planeTouches(p, x0, y0, x1, y1, r) {
+  return hitShapes(p).some(h => segSeg(h.seg, [x0, y0, x1, y1]) < h.r + r);
+}
+
+/** Máy bay chạm núi: xét từng phần thân và cánh. Trả về pháp tuyến + điểm chạm, hoặc null */
+export function planeTerrainHit(map, p) {
+  for (const { seg: [ax, ay, bx, by], r } of hitShapes({ ...p, sh: 0 })) {
+    for (let i = 0; i <= 4; i++) {
+      const x = ax + ((bx - ax) * i) / 4, y = ay + ((by - ay) * i) / 4;
+      const n = terrainHit(map, x, y, r);
+      if (n) return { ...n, x: x - n.nx * r, y: y - n.ny * r };
+    }
+  }
+  return null;
 }
 
 /* ─────────────────────────────────────────────
    VẬT PHẨM: lịch xuất hiện suy ra từ seed của ván → mọi máy thấy giống nhau,
    chỉ việc "nhặt" mới cần ghi lên server (transaction).
 ───────────────────────────────────────────── */
+// tile = số thứ tự trong bộ ô 16px
 export const ITEM_TYPES = {
-  ammo:   { color: "#eab308", label: "Băng đạn +25" },
-  heal:   { color: "#2ec27e", label: "Hồi máu +35" },
-  rapid:  { color: "#ff8a00", label: "Bắn nhanh 8s" },
-  triple: { color: "#b26bff", label: "Đạn chùm 8s" },
-  shield: { color: "#22d3ee", label: "Khiên 10s · đỡ 30 sát thương đạn" },
+  ammo:   { color: "#ffbd20", tile: 12, label: "Băng đạn +25" },
+  heal:   { color: "#fc683b", tile: 24, label: "Hồi máu +35" },
+  rapid:  { color: "#ffe066", tile: 13, label: "Bắn nhanh 8s" },
+  triple: { color: "#c58bff", tile: 15, label: "Đạn chùm 8s" },
+  shield: { color: "#2cc5f6", tile: 26, label: "Khiên 10s · đỡ 30 sát thương đạn" },
 };
 // Băng đạn ra nhiều gấp đôi — đạn có hạn nên phải có nguồn bổ sung đều
 const TYPE_KEYS = ["ammo", "ammo", "heal", "rapid", "triple", "shield"];
-export const ITEM_FIRST_MS = 5000;
-export const ITEM_EVERY_MS = 6000;
-export const ITEM_LIFE_MS = 12000;
-export const ITEM_R = 14;
+const ITEM_FIRST_MS = 5000;
+const ITEM_EVERY_MS = 6000;
+const ITEM_LIFE_MS = 12000;
+export const ITEM_R = 16;
 
-function mulberry32(a) {
+export function mulberry32(a) {
   return () => {
     a |= 0; a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -154,719 +181,388 @@ export function activeItems(sky, now) {
 }
 
 /* ─────────────────────────────────────────────
-   LỚP NỀN TĨNH (vẽ 1 lần mỗi bản đồ, mỗi khung chỉ drawImage)
+   NỀN TĨNH: vẽ 1 lần mỗi bản đồ ở cỡ 640×360, mỗi khung phóng 2 lần
 ───────────────────────────────────────────── */
-function makeLayer(dpr) {
-  const c = document.createElement("canvas");
-  c.width = W * dpr;
-  c.height = H * dpr;
-  const g = c.getContext("2d");
-  g.scale(dpr, dpr);
-  return [c, g];
+const LW = W / PX, LH = H / PX;
+const TILE = 16, COLS = 40, ROWS = 24;
+const OFF_Y = (LH - ROWS * TILE) / 2; // lưới cao hơn màn hình một chút → căn giữa
+
+// Ô gạch theo vị trí: viền 8 mảnh + 4 góc trong + ô giữa và đồ trang trí
+const SETS = {
+  G: { nw: 37, n: 38, ne: 39, w: 49, e: 51, sw: 61, s: 62, se: 63, iSE: 40, iSW: 41, iNE: 52, iNW: 53, mid: [50, 110], trees: [48, 48, 60, 36], dense: 0.42, extra: [72, 84, 96, 111] },
+  D: { nw: 43, n: 44, ne: 45, w: 55, e: 57, sw: 67, s: 68, se: 69, iSE: 46, iSW: 47, iNE: 58, iNW: 59, mid: [56, 116], trees: [54, 54, 66], dense: 0.26, extra: [78, 90, 102, 117, 115] },
+};
+const WATER = 42;
+
+function edgeTile(at, c, r, set) {
+  const me = at(c, r);
+  const same = (dc, dr) => at(c + dc, r + dr) === me;
+  const n = same(0, -1), s = same(0, 1), w = same(-1, 0), e = same(1, 0);
+  if (!n) return !w ? set.nw : !e ? set.ne : set.n;
+  if (!s) return !w ? set.sw : !e ? set.se : set.s;
+  if (!w) return set.w;
+  if (!e) return set.e;
+  if (!same(1, 1)) return set.iSE;
+  if (!same(-1, 1)) return set.iSW;
+  if (!same(1, -1)) return set.iNE;
+  if (!same(-1, -1)) return set.iNW;
+  return null; // ô nằm hẳn bên trong
 }
 
-function vGrad(g, y0, y1, stops) {
-  const gr = g.createLinearGradient(0, y0, 0, y1);
-  for (const [o, c] of stops) gr.addColorStop(o, c);
-  return gr;
-}
-
-function polyPath(g, pts, closeY) {
-  g.beginPath();
-  g.moveTo(0, closeY);
-  for (const [x, y] of pts) g.lineTo(x, y);
-  g.lineTo(W, closeY);
-  g.closePath();
-}
-
-function paintBackdrop(g, th, rnd) {
-  g.fillStyle = vGrad(g, 0, H, th.sky);
-  g.fillRect(0, 0, W, H);
-
-  // Sao
-  if (th.stars) {
-    for (let i = 0; i < th.stars; i++) {
-      const x = rnd() * W, y = rnd() * H * 0.65, r = rnd() * 1.3 + 0.3;
-      g.fillStyle = `rgba(255,255,255,${0.35 + rnd() * 0.65})`;
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    }
-  }
-  // Cực quang
-  if (th.aurora) {
-    g.save();
-    g.globalCompositeOperation = "lighter";
-    const cols = ["rgba(80,255,180,", "rgba(90,200,255,", "rgba(170,120,255,"];
-    for (let k = 0; k < 3; k++) {
-      const base = 150 + k * 40;
-      g.beginPath();
-      for (let x = 0; x <= W; x += 16) g.lineTo(x, base + Math.sin(x / 170 + k * 1.7) * 38);
-      for (let x = W; x >= 0; x -= 16) g.lineTo(x, base + 90 + Math.sin(x / 150 + k) * 30);
-      g.closePath();
-      const gr = g.createLinearGradient(0, base - 40, 0, base + 120);
-      gr.addColorStop(0, cols[k] + "0)");
-      gr.addColorStop(0.45, cols[k] + "0.16)");
-      gr.addColorStop(1, cols[k] + "0)");
-      g.fillStyle = gr;
-      g.fill();
-    }
-    g.restore();
-  }
-  // Mặt trời
-  if (th.sun) {
-    const s = th.sun;
-    const glow = g.createRadialGradient(s.x, s.y, s.r * 0.6, s.x, s.y, s.glow);
-    glow.addColorStop(0, `rgba(${s.color},0.85)`);
-    glow.addColorStop(0.35, `rgba(${s.color},0.3)`);
-    glow.addColorStop(1, `rgba(${s.color},0)`);
-    g.fillStyle = glow;
-    g.fillRect(s.x - s.glow, s.y - s.glow, s.glow * 2, s.glow * 2);
-    const disc = g.createRadialGradient(s.x - s.r * 0.3, s.y - s.r * 0.3, 2, s.x, s.y, s.r);
-    disc.addColorStop(0, "rgba(255,255,250,1)");
-    disc.addColorStop(1, `rgba(${s.color},1)`);
-    g.fillStyle = disc;
-    g.beginPath(); g.arc(s.x, s.y, s.r, 0, Math.PI * 2); g.fill();
-  }
-  // Mặt trăng
-  if (th.moon) {
-    const m = th.moon;
-    const glow = g.createRadialGradient(m.x, m.y, m.r, m.x, m.y, m.r * 5);
-    glow.addColorStop(0, "rgba(200,225,255,0.35)");
-    glow.addColorStop(1, "rgba(200,225,255,0)");
-    g.fillStyle = glow;
-    g.fillRect(m.x - m.r * 5, m.y - m.r * 5, m.r * 10, m.r * 10);
-    const disc = g.createRadialGradient(m.x - m.r * 0.35, m.y - m.r * 0.35, 3, m.x, m.y, m.r);
-    disc.addColorStop(0, "#ffffff");
-    disc.addColorStop(1, "#c9d8ef");
-    g.fillStyle = disc;
-    g.beginPath(); g.arc(m.x, m.y, m.r, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "rgba(140,160,195,0.45)";
-    for (const [dx, dy, r] of [[-10, -6, 6], [8, 9, 4.5], [10, -12, 3], [-4, 14, 3.5]]) {
-      g.beginPath(); g.arc(m.x + dx, m.y + dy, r, 0, Math.PI * 2); g.fill();
-    }
-  }
-  // Núi xa (trang trí, không va chạm) + lớp sương
-  for (const L of th.far) {
-    g.fillStyle = L.color;
-    g.beginPath();
-    g.moveTo(0, H);
-    if (L.mesas) {
-      g.lineTo(0, L.base + 60);
-      for (const [x0, x1, top] of L.mesas) {
-        g.lineTo(x0 - 30, L.base + 60);
-        g.lineTo(x0, top);
-        g.lineTo(x1, top + 4);
-        g.lineTo(x1 + 30, L.base + 60);
+/** Vẽ đất, nước, cây cối. Trả về các ô nước để vẽ ánh nước sau này. */
+function paintTiles(g, map) {
+  const sheet = recolorTiles(map.theme.swaps);
+  const clamp = (v, m) => Math.max(0, Math.min(m, v));
+  const at = (c, r) => map.land[clamp(r, ROWS - 1) >> 1][clamp(c, COLS - 1) >> 1];
+  const put = (i, c, r) => g.drawImage(sheet, (i % 12) * TILE, Math.floor(i / 12) * TILE, TILE, TILE, c * TILE, OFF_Y + r * TILE, TILE, TILE);
+  const nearPeak = (c, r) => terrainHit(map, (c + 0.5) * TILE * PX, (OFF_Y + (r + 0.5) * TILE) * PX, 26) !== null;
+  const water = [];
+  const seed = map.id.charCodeAt(0);
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const kind = at(c, r);
+      const i = r * COLS + c + seed * 1000;
+      if (kind === ".") {
+        put(WATER, c, r);
+        water.push([c * TILE * PX, (OFF_Y + r * TILE) * PX, i]);
+        continue;
       }
-      g.lineTo(W, L.base + 60);
-    } else {
-      for (let x = 0; x <= W; x += 12) {
-        const wave = L.peaks
-          ? -Math.abs(Math.sin(x / L.f1)) * L.amp - Math.abs(Math.sin(x / L.f2)) * L.amp * 0.35
-          : Math.sin(x / L.f1) * L.amp + Math.sin(x / L.f2) * L.amp * 0.4;
-        g.lineTo(x, L.base + wave);
-      }
-    }
-    g.lineTo(W, H);
-    g.closePath();
-    g.fill();
-    // đỉnh tuyết cho núi xa ban đêm
-    if (L.peaks) {
-      g.save(); g.clip();
-      g.fillStyle = "rgba(230,240,255,0.18)";
-      g.fillRect(0, L.base - L.amp * 1.4, W, L.amp * 0.8);
-      g.restore();
+      const set = SETS[kind];
+      const edge = edgeTile(at, c, r, set);
+      if (edge !== null) { put(edge, c, r); continue; }
+      put(set.mid[hash(i, 1) > 0.5 ? 1 : 0], c, r);
+      if (nearPeak(c, r)) continue;
+      // cây mọc thành cụm, thỉnh thoảng có lều, cờ, ruộng
+      const forest = hash((r >> 2) * 31 + (c >> 2) + seed, 2) > 0.62;
+      const roll = hash(i, 3);
+      if (roll < (forest ? set.dense : 0.06)) put(set.trees[Math.floor(hash(i, 4) * set.trees.length)], c, r);
+      else if (roll > 0.975) put(set.extra[Math.floor(hash(i, 5) * set.extra.length)], c, r);
     }
   }
+  return water;
 }
 
-function paintGround(g, map, th, rnd) {
-  const pts = map.ground;
-  const top = Math.min(...pts.map(p => p[1]));
-  polyPath(g, pts, H);
-  g.fillStyle = vGrad(g, top, H, [[0, th.ground[0]], [1, th.ground[1]]]);
-  g.fill();
-
-  // Kết cấu: đốm, vân đá — chỉ vẽ bên trong đất
-  g.save();
-  polyPath(g, pts, H);
-  g.clip();
-  if (th.strata) {
-    g.strokeStyle = th.strata;
-    g.lineWidth = 3;
-    for (let y = top + 18; y < H; y += 22) {
-      g.beginPath();
-      for (let x = 0; x <= W; x += 20) g.lineTo(x, y + Math.sin(x / 60 + y) * 4);
-      g.stroke();
-    }
-  }
-  g.fillStyle = th.speckle;
-  for (let i = 0; i < 700; i++) {
-    const x = rnd() * W, y = top + rnd() * (H - top);
-    g.fillRect(x, y, 1.5 + rnd() * 2.5, 1.5 + rnd() * 1.5);
-  }
-  // bóng tối phía dưới cho có chiều sâu
-  g.fillStyle = vGrad(g, top, H, [[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0.35)"]]);
-  g.fillRect(0, top, W, H - top);
-  g.restore();
-
-  // Viền mặt đất: cỏ / cát / tuyết
-  g.lineJoin = "round";
-  g.lineCap = "round";
-  g.strokeStyle = th.rim.color;
-  g.lineWidth = th.rim.width;
-  g.beginPath();
-  pts.forEach(([x, y], i) => (i ? g.lineTo(x, y + th.rim.width / 2 - 2) : g.moveTo(x, y + th.rim.width / 2 - 2)));
-  g.stroke();
-  g.strokeStyle = th.rim.light;
-  g.lineWidth = 2.5;
-  g.beginPath();
-  pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.stroke();
-
-  // Ngọn cỏ
-  if (th.rim.tufts) {
-    for (let i = 0; i < 160; i++) {
-      const x = rnd() * W;
-      const y = polyY(pts, x) + 2;
-      const h = 4 + rnd() * 7;
-      g.strokeStyle = rnd() > 0.5 ? th.rim.light : th.rim.color;
-      g.lineWidth = 1.6;
-      g.beginPath();
-      g.moveTo(x, y); g.quadraticCurveTo(x + 2, y - h * 0.6, x + (rnd() - 0.5) * 6, y - h);
-      g.stroke();
-    }
-  }
+/** Nền + núi của một bản đồ (canvas 640×360) */
+export function mapLayer(map) {
+  return cached(`map-${map.id}`, () => {
+    const [canvas, g] = makeCanvas(LW, LH);
+    const water = paintTiles(g, map);
+    paintPeaks(g, map, LW, LH, PX);
+    return { canvas, water };
+  });
 }
 
-function paintCeiling(g, map, th) {
-  if (!map.ceiling) return;
-  const pts = map.ceiling;
-  const bottom = Math.max(...pts.map(p => p[1]));
-  polyPath(g, pts, 0);
-  g.fillStyle = vGrad(g, 0, bottom, [[0, th.ceilingFill[0]], [1, th.ceilingFill[1]]]);
-  g.fill();
-  // viền sáng của nhũ băng
-  g.strokeStyle = "rgba(220,245,255,0.85)";
-  g.lineWidth = 2.5;
-  g.lineJoin = "round";
-  g.beginPath();
-  pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.stroke();
-  // vệt phản quang dọc nhũ băng
-  g.strokeStyle = "rgba(255,255,255,0.35)";
-  g.lineWidth = 1.5;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [x, y] = pts[i];
-    if (y > pts[i - 1][1] && y > pts[i + 1][1]) {
-      g.beginPath(); g.moveTo(x - 4, y - 50); g.lineTo(x - 1, y - 8); g.stroke();
-    }
+export function drawMap(g, map, t, calm) {
+  const { canvas, water } = mapLayer(map);
+  g.drawImage(canvas, 0, 0, W, H);
+  // ánh nước lấp lánh
+  g.fillStyle = map.theme.glint;
+  for (const [x, y, i] of water) {
+    if (hash(i, 11) > 0.3) continue;
+    const k = calm ? 0.2 : fract(t * 0.35 + hash(i, 12));
+    if (k > 0.5) continue;
+    const gx = x + 4 + snap(hash(i, 13) * 14), gy = y + 6 + snap(hash(i, 14) * 18);
+    const w = k < 0.12 || k > 0.38 ? 4 : 8;
+    g.fillRect(gx, gy, w, PX);
+    if (w === 8) g.fillRect(gx + 6, gy + PX * 2, 4, PX);
   }
-}
-
-function paintIslands(g, map, th, rnd) {
-  for (const is of map.islands) {
-    const top = is.y - is.ry * 0.25;
-    // khối đá lởm chởm (nằm gọn trong elip va chạm)
-    g.beginPath();
-    g.moveTo(is.x - is.rx * 0.98, top);
-    const steps = 11;
-    for (let k = 1; k < steps; k++) {
-      const t = k / steps;
-      const px = is.x - is.rx + t * is.rx * 2;
-      const dx = (px - is.x) / is.rx;
-      const yMax = is.y + is.ry * Math.sqrt(Math.max(0, 1 - dx * dx));
-      const jag = k % 2 ? 0.92 : 0.5 + rnd() * 0.15;
-      g.lineTo(px, top + (yMax - top) * jag);
-    }
-    g.lineTo(is.x + is.rx * 0.98, top);
-    g.closePath();
-    g.fillStyle = vGrad(g, top, is.y + is.ry, [[0, th.island[0]], [1, th.island[1]]]);
-    g.fill();
-    // khối sáng bên trái, tối bên phải
-    g.save();
-    g.clip();
-    const side = g.createLinearGradient(is.x - is.rx, 0, is.x + is.rx, 0);
-    side.addColorStop(0, "rgba(255,255,255,0.18)");
-    side.addColorStop(0.5, "rgba(255,255,255,0)");
-    side.addColorStop(1, "rgba(0,0,0,0.25)");
-    g.fillStyle = side;
-    g.fillRect(is.x - is.rx, top, is.rx * 2, is.ry * 2);
-    if (th.strata) {
-      g.strokeStyle = th.strata;
-      g.lineWidth = 2;
-      for (let y = top + 6; y < is.y + is.ry; y += 7) {
-        g.beginPath(); g.moveTo(is.x - is.rx, y); g.lineTo(is.x + is.rx, y + 2); g.stroke();
-      }
-    }
-    g.restore();
-    // rễ cây / nhũ băng treo bên dưới (chỉ trang trí, ngắn để không lệch va chạm nhiều)
-    if (th.roots) {
-      g.strokeStyle = th.roots;
-      g.lineWidth = 1.5;
-      for (let k = 0; k < 5; k++) {
-        const x = is.x - is.rx * 0.5 + rnd() * is.rx;
-        const y0 = is.y + is.ry * 0.4;
-        g.beginPath(); g.moveTo(x, y0); g.quadraticCurveTo(x + 5, y0 + 10, x - 2, y0 + 16 + rnd() * 8); g.stroke();
-      }
-    }
-    // mặt trên
-    g.beginPath();
-    g.ellipse(is.x, top, is.rx, is.ry * 0.42, 0, Math.PI, 0);
-    g.lineTo(is.x + is.rx, top + 6);
-    g.ellipse(is.x, top + 6, is.rx, 6, 0, 0, Math.PI);
-    g.closePath();
-    g.fillStyle = th.islandTop;
-    g.fill();
-    g.fillStyle = th.islandTopDark;
-    g.fillRect(is.x - is.rx, top, is.rx * 2, 5);
-    g.fillStyle = "rgba(255,255,255,0.25)";
-    g.beginPath();
-    g.ellipse(is.x - is.rx * 0.25, top - is.ry * 0.2, is.rx * 0.45, is.ry * 0.12, 0, 0, Math.PI * 2);
-    g.fill();
-  }
-}
-
-/** Nền + địa hình của một bản đồ */
-export function renderStaticLayer(map, dpr) {
-  const [c, g] = makeLayer(dpr);
-  const th = map.theme;
-  const rnd = mulberry32(map.id.length * 7919 + map.id.charCodeAt(0));
-  paintBackdrop(g, th, rnd);
-  paintCeiling(g, map, th);
-  paintGround(g, map, th, rnd);
-  paintIslands(g, map, th, rnd);
-  return c;
-}
-
-/** Lớp phủ trên cùng: tia nắng, ám màu, tối viền */
-export function renderOverlayLayer(map, dpr) {
-  const [c, g] = makeLayer(dpr);
-  const th = map.theme;
-  if (th.sun) {
-    g.save();
-    g.globalCompositeOperation = "lighter";
-    const { x, y } = th.sun;
-    for (let k = 0; k < 6; k++) {
-      // mặt trời cao → tia chiếu xuống; mặt trời lặn thấp → tia toả lên trời
-      const a = th.sun.y > 300 ? -Math.PI / 2 - 0.55 + k * 0.22 : Math.PI * 0.55 + k * 0.17;
-      const len = 900;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + Math.cos(a - 0.03) * len, y + Math.sin(a - 0.03) * len);
-      g.lineTo(x + Math.cos(a + 0.03) * len, y + Math.sin(a + 0.03) * len);
-      g.closePath();
-      const gr = g.createRadialGradient(x, y, 20, x, y, len);
-      gr.addColorStop(0, `rgba(${th.sun.color},0.10)`);
-      gr.addColorStop(1, `rgba(${th.sun.color},0)`);
-      g.fillStyle = gr;
-      g.fill();
-    }
-    g.restore();
-  }
-  if (th.tint) {
-    g.fillStyle = th.tint;
-    g.fillRect(0, 0, W, H);
-  }
-  const v = g.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 0.95);
-  v.addColorStop(0, "rgba(0,0,0,0)");
-  v.addColorStop(1, "rgba(0,0,10,0.38)");
-  g.fillStyle = v;
-  g.fillRect(0, 0, W, H);
-  return c;
 }
 
 /* ─────────────────────────────────────────────
    MÂY & THỜI TIẾT (không trạng thái: vị trí suy ra từ thời gian)
 ───────────────────────────────────────────── */
-const fract = v => v - Math.floor(v);
-const hash = (i, k) => fract(Math.sin(i * 127.1 + k * 311.7) * 43758.5453);
-const wrap = (v, m) => ((v % m) + m) % m;
-
-function drawCloud(g, x, y, s, cl) {
-  g.save();
-  g.translate(x, y);
-  g.scale(s, s);
-  g.fillStyle = `rgba(${cl.shade},${cl.alpha * 0.9})`;
-  g.beginPath();
-  g.arc(4, 10, 26, 0, Math.PI * 2);
-  g.arc(34, 4, 30, 0, Math.PI * 2);
-  g.arc(64, 10, 24, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = `rgba(${cl.color},${cl.alpha})`;
-  g.beginPath();
-  g.arc(0, 0, 26, 0, Math.PI * 2);
-  g.arc(28, -12, 32, 0, Math.PI * 2);
-  g.arc(58, -2, 24, 0, Math.PI * 2);
-  g.arc(32, 4, 26, 0, Math.PI * 2);
-  g.fill();
-  g.restore();
+const CLOUD_W = 96, CLOUD_H = 40;
+const CLOUD_SHAPES = [
+  [[18, 22, 13], [36, 18, 15], [55, 21, 13], [68, 25, 8]],
+  [[14, 24, 10], [30, 18, 13], [44, 24, 12]],
+  [[16, 18, 12], [34, 23, 13], [52, 18, 14], [70, 22, 11], [84, 26, 7]],
+];
+function cloudSprite(k, color, shade) {
+  return cached(`cloud${k}${color}${shade}`, () => {
+    const [c, g] = makeCanvas(CLOUD_W, CLOUD_H);
+    const inside = (x, y) => CLOUD_SHAPES[k].some(([cx, cy, r]) => Math.hypot(x - cx, (y - cy) * 1.15) < r);
+    for (let y = 0; y < CLOUD_H; y++) {
+      for (let x = 0; x < CLOUD_W; x++) {
+        if (!inside(x, y)) continue;
+        g.fillStyle = inside(x - 1, y + 4) ? color : shade;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+    return c;
+  });
 }
 
+/** Mây bay thấp hơn máy bay, có bóng trên mặt đất */
 export function drawClouds(g, map, t) {
   const cl = map.theme.clouds;
-  for (let i = 0; i < cl.count; i++) {
-    const v = 5 + hash(i, 1) * 12;
-    const x = wrap(hash(i, 2) * (W + 240) + t * v, W + 240) - 140;
-    const y = 50 + hash(i, 3) * 260;
-    drawCloud(g, x, y, 0.6 + hash(i, 4) * 0.7, cl);
+  const w = CLOUD_W * PX, h = CLOUD_H * PX;
+  for (const shadow of [true, false]) {
+    g.globalAlpha = shadow ? 0.1 : cl.alpha;
+    for (let i = 0; i < cl.count; i++) {
+      const x = snap(wrap(hash(i, 2) * (W + 240) + t * (6 + hash(i, 1) * 12), W + 240) - 200);
+      const y = snap(((i + hash(i, 3) * 0.7) / cl.count) * H - 30);
+      const k = i % CLOUD_SHAPES.length;
+      if (shadow) g.drawImage(cloudSprite(k, INK, INK), x + 36, y + 52, w, h);
+      else g.drawImage(cloudSprite(k, cl.color, cl.shade), x, y, w, h);
+    }
   }
+  g.globalAlpha = 1;
 }
 
 export function drawWeather(g, map, t, calm) {
   const w = map.theme.weather;
   if (!w || calm) return;
-  g.save();
+  g.fillStyle = w.color;
   for (let i = 0; i < w.count; i++) {
-    const r1 = hash(i, 5), r2 = hash(i, 6), r3 = hash(i, 7);
-    let x, y, size, alpha;
+    const a = hash(i, 5), b = hash(i, 6), c = hash(i, 7);
+    let x, y, alpha;
+    let sw = a > 0.7 ? 4 : 2, sh = sw;
     if (w.kind === "snow") {
-      x = wrap(r2 * W + t * (-8 + r1 * 16) + Math.sin(t * 0.9 + i) * 14, W);
-      y = wrap(r3 * H + t * (28 + r1 * 46), H);
-      size = 1 + r1 * 2.2;
-      alpha = 0.45 + r1 * 0.5;
+      x = b * W + t * (14 + a * 22) + Math.sin(t * 0.9 + i) * 12;
+      y = c * H + t * (28 + a * 46);
+      alpha = 0.6 + a * 0.4;
     } else if (w.kind === "dust") {
-      x = wrap(r2 * W + t * (50 + r1 * 90), W);
-      y = wrap(r3 * H + Math.sin(t * 0.6 + i) * 10, H);
-      size = 0.8 + r1 * 1.6;
-      alpha = 0.18 + r2 * 0.3;
+      x = b * W + t * (90 + a * 130);
+      y = c * H + Math.sin(t * 0.6 + i) * 10;
+      sw = 6 + Math.floor(a * 4) * 2;
+      sh = 2;
+      alpha = 0.3 + b * 0.3;
     } else {
-      x = wrap(r2 * W + t * (8 + r1 * 14), W);
-      y = wrap(r3 * H - t * (5 + r2 * 8), H);
-      size = 1 + r1 * 1.6;
-      alpha = 0.25 + 0.3 * (0.5 + 0.5 * Math.sin(t * 3 + i));
+      x = b * W + t * (8 + a * 14);
+      y = c * H - t * (5 + b * 8);
+      alpha = Math.sin(t * 3 + i) > 0 ? 0.75 : 0.35;
     }
-    g.fillStyle = `rgba(${w.color},${alpha})`;
-    g.beginPath();
-    g.arc(x, y, size, 0, Math.PI * 2);
-    g.fill();
+    g.globalAlpha = alpha;
+    g.fillRect(snap(wrap(x, W)), snap(wrap(y, H)), sw, sh);
   }
-  g.restore();
+  g.globalAlpha = 1;
+}
+
+/* ─────────────────────────────────────────────
+   HÌNH CƠ BẢN THEO LƯỚI ĐIỂM ẢNH
+───────────────────────────────────────────── */
+/** Vòng tròn ghép từ các ô vuông; gap > 0 → nét đứt, spin = số ô đã xoay */
+function pixelRing(g, x, y, r, size, color, gap = 0, spin = 0) {
+  g.fillStyle = color;
+  const n = Math.max(8, Math.round((Math.PI * 2 * r) / size));
+  for (let i = 0; i < n; i++) {
+    if (gap && (i + Math.floor(spin)) % (gap * 3) < gap) continue;
+    const a = (i / n) * Math.PI * 2;
+    g.fillRect(snap(x + Math.cos(a) * r) - size / 2, snap(y + Math.sin(a) * r) - size / 2, size, size);
+  }
+}
+
+/** Vùng ngoài bo phủ tím, viền bo nhấp nháy, dấu tròn ở điểm co cuối cùng */
+export function drawZone(g, z, t, calm) {
+  if (!z || z.phase === "wait") return;
+  if (z.phase !== "warn") {
+    const step = 4;
+    g.fillStyle = "rgba(94,38,150,0.45)";
+    for (let y = 0; y < H; y += step) {
+      const dy = y + step / 2 - z.y;
+      const half = Math.abs(dy) < z.r ? Math.round(Math.sqrt(z.r * z.r - dy * dy) / step) * step : 0;
+      if (!half) { g.fillRect(0, y, W, step); continue; }
+      const x0 = Math.round(z.x / step) * step - half, x1 = x0 + half * 2;
+      if (x0 > 0) g.fillRect(0, y, x0, step);
+      if (x1 < W) g.fillRect(x1, y, W - x1, step);
+    }
+    if (z.r > 4) {
+      pixelRing(g, z.x, z.y, z.r + 4, 6, INK);
+      pixelRing(g, z.x, z.y, z.r, 6, calm || t % 0.6 < 0.3 ? "#e9c8ff" : "#b06bff");
+    }
+  }
+  if (z.r > 50) {
+    pixelRing(g, z.x, z.y, 24, 4, INK);
+    pixelRing(g, z.x, z.y, calm ? 18 : 14 + (t * 12) % 8, 4, "#e9c8ff", 2, calm ? 0 : t * 8);
+  }
+}
+
+function drawDisc(g, x, y, r, color, alpha) {
+  const img = cached(`disc${r}${color}`, () => {
+    const [c, d] = makeCanvas(r * 2, r * 2);
+    d.fillStyle = color;
+    for (let j = 0; j < r * 2; j++) {
+      for (let i = 0; i < r * 2; i++) if (Math.hypot(i + 0.5 - r, j + 0.5 - r) < r) d.fillRect(i, j, 1, 1);
+    }
+    return c;
+  });
+  g.globalAlpha = alpha;
+  g.drawImage(img, snap(x) - r * PX, snap(y) - r * PX, r * 2 * PX, r * 2 * PX);
+  g.globalAlpha = 1;
 }
 
 /* ─────────────────────────────────────────────
    MÁY BAY
 ───────────────────────────────────────────── */
-/** Lưu vệt khói sau đuôi máy bay (gọi mỗi khung) */
+/** Lưu hai vệt khí sau đầu cánh (gọi mỗi khung) */
 export function pushTrail(p, dt) {
   p.trail = p.trail || [];
   p.trailT = (p.trailT || 0) + dt;
-  if (p.trailT < 0.03) return;
+  if (p.trailT < 0.035) return;
   p.trailT = 0;
-  p.trail.push({ x: p.x - Math.cos(p.a) * 20, y: p.y - Math.sin(p.a) * 20 });
-  if (p.trail.length > 16) p.trail.shift();
+  const c = Math.cos(p.a), s = Math.sin(p.a);
+  p.trail.push([p.x - c * 10 - s * 26, p.y - s * 10 + c * 26, p.x - c * 10 + s * 26, p.y - s * 10 - c * 26]);
+  if (p.trail.length > 14) p.trail.shift();
 }
 
 export function drawTrail(g, p, rgb) {
   const tr = p.trail;
   if (!tr || tr.length < 2) return;
+  tr.forEach(([x1, y1, x2, y2], i) => {
+    const k = (i + 1) / tr.length;
+    const s = k > 0.6 ? 4 : 2;
+    g.fillStyle = `rgba(${rgb},${k * 0.55})`;
+    g.fillRect(snap(x1) - s / 2, snap(y1) - s / 2, s, s);
+    g.fillRect(snap(x2) - s / 2, snap(y2) - s / 2, s, s);
+  });
+}
+
+function blitShip(g, img, x, y, a, ship) {
+  const k = 32 * SHIP_FIT[ship % 12];
   g.save();
-  g.lineCap = "round";
-  for (let i = 1; i < tr.length; i++) {
-    const k = i / tr.length;
-    g.strokeStyle = `rgba(${rgb},${k * 0.38})`;
-    g.lineWidth = 1 + k * 4;
-    g.beginPath();
-    g.moveTo(tr[i - 1].x, tr[i - 1].y);
-    g.lineTo(tr[i].x, tr[i].y);
-    g.stroke();
-  }
+  g.translate(x, y);
+  g.rotate(a + Math.PI / 2); // sprite gốc hướng lên
+  g.drawImage(img, -k, -k, k * 2, k * 2);
   g.restore();
 }
 
-/** Bóng máy bay đổ xuống mặt đất — càng bay cao bóng càng nhỏ và mờ */
-export function drawShadow(g, map, p) {
-  const gy = polyY(map.ground, p.x);
-  const h = gy - p.y;
-  if (h < 0) return;
-  const alpha = Math.max(0, 0.3 - h / 1500);
-  if (alpha <= 0.01) return;
-  const s = 1 - Math.min(0.6, h / 900);
-  g.fillStyle = `rgba(0,0,0,${alpha})`;
-  g.beginPath();
-  g.ellipse(p.x, gy + 2, 20 * s, 4 * s, 0, 0, Math.PI * 2);
-  g.fill();
-}
-
-function fuselage(g) {
-  g.beginPath();
-  g.moveTo(-21, -1.5);
-  g.quadraticCurveTo(-12, -6.5, -6, -6.5);
-  g.lineTo(12, -6);
-  g.quadraticCurveTo(20, -5, 21, 0);
-  g.quadraticCurveTo(20, 5, 12, 6);
-  g.lineTo(-6, 5.5);
-  g.quadraticCurveTo(-14, 4, -21, 1.5);
-  g.closePath();
+/** Bóng máy bay trên mặt đất, lệch xuống phải cho cảm giác độ cao */
+export function drawShadow(g, p, colors) {
+  g.globalAlpha = 0.25;
+  blitShip(g, silhouette("ship", colors.ship, "#141830"), p.x + 14, p.y + 20, p.a, colors.ship);
+  g.globalAlpha = 1;
 }
 
 export function drawPlane(g, p, colors, t) {
-  g.save();
-  g.translate(p.x, p.y);
-  g.rotate(p.a);
-  // Quay qua trái thì lật dọc để buồng lái luôn hướng lên (như máy bay lộn vòng)
-  if (Math.cos(p.a) < 0) g.scale(1, -1);
-
-  // cánh phía xa (sau thân)
-  g.fillStyle = colors.dark;
-  g.beginPath();
-  g.moveTo(-3, -1); g.lineTo(9, -1); g.lineTo(5, -5); g.lineTo(-6, -5); g.closePath();
-  g.fill();
-  // đuôi đứng
-  const fin = g.createLinearGradient(-22, -15, -12, -2);
-  fin.addColorStop(0, colors.light);
-  fin.addColorStop(1, colors.dark);
-  g.fillStyle = fin;
-  g.beginPath();
-  g.moveTo(-21, -2); g.lineTo(-11, -3); g.lineTo(-18, -15); g.lineTo(-23, -15); g.closePath();
-  g.fill();
-  // thân
-  const body = g.createLinearGradient(0, -7, 0, 7);
-  body.addColorStop(0, colors.light);
-  body.addColorStop(0.45, colors.body);
-  body.addColorStop(1, colors.dark);
-  fuselage(g);
-  g.fillStyle = body;
-  g.fill();
-  // sọc trắng gần đuôi + phù hiệu
-  g.save();
-  fuselage(g);
-  g.clip();
-  g.fillStyle = "rgba(255,255,255,0.85)";
-  g.fillRect(-13, -8, 3, 16);
-  g.restore();
-  g.fillStyle = "#fff";
-  g.beginPath(); g.arc(-2, 1, 3.3, 0, Math.PI * 2); g.fill();
-  g.fillStyle = colors.dark;
-  g.beginPath(); g.arc(-2, 1, 1.8, 0, Math.PI * 2); g.fill();
-  fuselage(g);
-  g.strokeStyle = "rgba(0,0,0,0.35)";
-  g.lineWidth = 1;
-  g.stroke();
-  // cánh ngang đuôi
-  g.fillStyle = colors.dark;
-  g.beginPath(); g.roundRect(-23, 0.5, 10, 2.6, 1.3); g.fill();
-  // cánh chính phía gần
-  g.beginPath();
-  g.moveTo(-5, 1); g.lineTo(10, 1); g.lineTo(6, 7.5); g.lineTo(-7, 7.5); g.closePath();
-  g.fillStyle = colors.body;
-  g.fill();
-  g.strokeStyle = "rgba(0,0,0,0.3)";
-  g.stroke();
-  g.strokeStyle = "rgba(255,255,255,0.45)";
-  g.beginPath(); g.moveTo(-4, 1.8); g.lineTo(9, 1.8); g.stroke();
-  // buồng lái kính
-  const glass = g.createLinearGradient(0, -10, 0, -5);
-  glass.addColorStop(0, "#f0fcff");
-  glass.addColorStop(1, "#4f97c0");
-  g.fillStyle = glass;
-  g.beginPath();
-  g.ellipse(5, -5.5, 6, 4.2, 0, Math.PI, 0);
-  g.fill();
-  g.strokeStyle = "rgba(0,0,0,0.3)";
-  g.stroke();
-  g.strokeStyle = "rgba(255,255,255,0.9)";
-  g.lineWidth = 1.2;
-  g.beginPath(); g.moveTo(2.5, -8); g.lineTo(5, -9); g.stroke();
-  // mũi
-  const nose = g.createRadialGradient(20, -1, 0.5, 21, 0, 3.4);
-  nose.addColorStop(0, "#f2f2f2");
-  nose.addColorStop(1, "#5a5a5a");
-  g.fillStyle = nose;
-  g.beginPath(); g.arc(21, 0, 3.2, 0, Math.PI * 2); g.fill();
-  // cánh quạt: đĩa mờ + 1 cánh đang quay
-  g.fillStyle = "rgba(230,230,230,0.22)";
-  g.beginPath(); g.ellipse(23.5, 0, 1.8, 12.5, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "rgba(30,30,30,0.65)";
-  g.beginPath(); g.ellipse(23.5, 0, 1.3, 12 * Math.abs(Math.sin(t * 47)) + 1.5, 0, 0, Math.PI * 2); g.fill();
-  g.restore();
-
-  // khiên — p.sh = độ bền còn lại (0..1), khiên yếu thì mờ dần
-  if (p.sh > 0) {
-    const r = PLANE_R + 11 + Math.sin(t * 8) * 1.5;
-    g.save();
-    g.globalAlpha = 0.35 + 0.65 * Math.min(1, p.sh);
-    const bub = g.createRadialGradient(p.x, p.y, r * 0.4, p.x, p.y, r);
-    bub.addColorStop(0, "rgba(34,211,238,0)");
-    bub.addColorStop(1, "rgba(34,211,238,0.32)");
-    g.fillStyle = bub;
-    g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = `rgba(165,243,252,${0.6 + Math.sin(t * 10) * 0.3})`;
-    g.lineWidth = 2;
-    g.setLineDash([10, 6]);
-    g.lineDashOffset = -t * 30;
-    g.stroke();
-    g.restore();
-  }
-  // nháy sáng khi trúng đạn
+  blitShip(g, sprite("ship", colors.ship), p.x, p.y, p.a, colors.ship);
+  // nháy trắng khi trúng đạn
   if (p.flash > 0) {
-    g.save();
-    g.globalCompositeOperation = "lighter";
-    g.globalAlpha = Math.min(1, p.flash) * 0.8;
-    g.fillStyle = "#fff";
-    g.beginPath(); g.arc(p.x, p.y, PLANE_R + 2, 0, Math.PI * 2); g.fill();
-    g.restore();
+    g.globalAlpha = Math.min(1, p.flash) * 0.9;
+    blitShip(g, silhouette("ship", colors.ship, "#ffffff"), p.x, p.y, p.a, colors.ship);
+    g.globalAlpha = 1;
+  }
+  // khiên: p.sh = độ bền còn lại (0..1), khiên yếu thì mờ dần
+  if (p.sh > 0) {
+    const k = 0.45 + 0.55 * Math.min(1, p.sh);
+    drawDisc(g, p.x, p.y, 20, "#2cc5f6", 0.22 * k);
+    g.globalAlpha = k;
+    pixelRing(g, p.x, p.y, SHIELD_R, 4, "#11a5d4");
+    pixelRing(g, p.x, p.y, 39, 4, "#d8f6ff", 4, t * 16);
+    g.globalAlpha = 1;
   }
 }
 
-export function drawPlaneLabel(g, p, name, colors, isMe) {
-  const w = 46;
-  const x = p.x - w / 2;
-  const y = p.y - PLANE_R - 18;
+/** team = đang chia phe: khung máu viền thêm màu phe (cũng là màu máy bay) */
+export function drawPlaneLabel(g, p, name, colors, isMe, team) {
+  const w = 48;
+  const below = p.y < 78; // sát mép trên thì đưa nhãn xuống dưới máy bay
+  const x = snap(Math.max(6, Math.min(W - w - 6, p.x - w / 2)));
+  const y = snap(below ? p.y + 46 : p.y - 50);
   const max = p.maxHp ?? MAX_HP;
   const pct = Math.max(0, Math.min(1, (p.hp ?? max) / max));
-  g.fillStyle = "rgba(8,14,28,0.7)";
-  g.beginPath(); g.roundRect(x - 1.5, y - 1.5, w + 3, 8, 4); g.fill();
-  g.fillStyle = pct > 0.5 ? "#2ec27e" : pct > 0.25 ? "#ffbe0b" : "#ef476f";
-  g.beginPath(); g.roundRect(x, y, Math.max(2, w * pct), 5, 2.5); g.fill();
-  g.font = "bold 11px system-ui, sans-serif";
+  const fill = Math.max(2, snap(w * pct));
+  g.fillStyle = INK;
+  if (team) {
+    g.fillRect(x - 6, y - 6, w + 12, 18);
+    g.fillStyle = colors.body;
+    g.fillRect(x - 4, y - 4, w + 8, 14);
+    g.fillStyle = INK;
+  }
+  g.fillRect(x - 2, y - 2, w + 4, 10);
+  g.fillStyle = pct > 0.5 ? "#b6d53c" : pct > 0.25 ? "#ffbd20" : "#fc683b";
+  g.fillRect(x, y, fill, 6);
+  g.fillStyle = "rgba(255,255,255,0.45)";
+  g.fillRect(x, y, fill, 2);
+  g.font = "22px VT323, monospace";
   g.textAlign = "center";
-  g.lineWidth = 3.5;
+  g.lineWidth = 5;
   g.lineJoin = "round";
-  g.strokeStyle = "rgba(8,14,28,0.85)";
+  g.strokeStyle = INK;
   const label = isMe ? `${name} (bạn)` : name;
   // giữ chữ trong khung khi máy bay sát mép màn hình
-  const half = g.measureText(label).width / 2 + 3;
+  const half = g.measureText(label).width / 2 + 4;
   const tx = Math.max(half, Math.min(W - half, p.x));
-  g.strokeText(label, tx, y - 5);
-  g.fillStyle = isMe ? "#fff" : colors.light ?? colors.body;
-  g.fillText(label, tx, y - 5);
+  const ty = below ? y + (team ? 28 : 24) : y - (team ? 11 : 7);
+  g.strokeText(label, tx, ty);
+  g.fillStyle = isMe ? "#fff" : colors.light;
+  g.fillText(label, tx, ty);
 }
 
 /* ─────────────────────────────────────────────
-   ĐẠN, VẬT PHẨM
+   ĐẠN, VẬT PHẨM, TÂM NGẮM
 ───────────────────────────────────────────── */
-export function drawBullet(g, b, color) {
-  const tx = b.x - Math.cos(b.a) * 18, ty = b.y - Math.sin(b.a) * 18;
+const BULLET_ROWS = [
+  "..oo..",
+  ".owwo.",
+  "ocwwco",
+  "ocwwco",
+  "ocwwco",
+  "ocwwco",
+  "occcco",
+  "occcco",
+  "odccdo",
+  "oddddo",
+  ".oooo.",
+];
+export function drawBullet(g, b, colors) {
+  const { body, dark } = colors;
+  const img = fromRows(`bullet${body}`, BULLET_ROWS, { o: INK, w: "#ffffff", c: body, d: dark });
   g.save();
-  g.lineCap = "round";
-  // viền tối để đạn vẫn rõ trên nền trời sáng
-  g.strokeStyle = "rgba(10,10,30,0.35)";
-  g.lineWidth = 5.5;
-  g.beginPath(); g.moveTo(b.x - Math.cos(b.a) * 8, b.y - Math.sin(b.a) * 8); g.lineTo(b.x, b.y); g.stroke();
-  const gr = g.createLinearGradient(tx, ty, b.x, b.y);
-  gr.addColorStop(0, color + "00");
-  gr.addColorStop(1, color);
-  g.strokeStyle = gr;
-  g.lineWidth = 3.5;
-  g.beginPath(); g.moveTo(tx, ty); g.lineTo(b.x, b.y); g.stroke();
-  g.fillStyle = color + "55";
-  g.beginPath(); g.arc(b.x, b.y, 6, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#fffbe8";
-  g.beginPath(); g.arc(b.x, b.y, 2.4, 0, Math.PI * 2); g.fill();
+  g.translate(b.x, b.y);
+  g.rotate(b.a + Math.PI / 2);
+  g.drawImage(img, -6, -8, 12, 22);
   g.restore();
 }
 
 export function drawItem(g, it, t, now) {
   const info = ITEM_TYPES[it.type];
-  const y = it.y + Math.sin(t * 3 + it.x) * 4;
-  const left = it.despawnAt - now;
-  g.save();
+  const y = it.y + Math.sin(t * 3 + it.x) * 5;
   // sắp biến mất → nhấp nháy
-  if (left < 3000 && Math.floor(now / 140) % 2) g.globalAlpha = 0.35;
-  // quầng sáng
-  const halo = g.createRadialGradient(it.x, y, ITEM_R * 0.6, it.x, y, ITEM_R * 2.6);
-  halo.addColorStop(0, info.color + "88");
-  halo.addColorStop(1, info.color + "00");
-  g.fillStyle = halo;
-  g.beginPath(); g.arc(it.x, y, ITEM_R * 2.6, 0, Math.PI * 2); g.fill();
-  // vòng xoay
-  g.strokeStyle = info.color;
-  g.lineWidth = 2;
-  g.setLineDash([5, 5]);
-  g.lineDashOffset = -t * 24;
-  g.beginPath(); g.arc(it.x, y, ITEM_R + 5, 0, Math.PI * 2); g.stroke();
-  g.setLineDash([]);
-  // đĩa
-  const disc = g.createRadialGradient(it.x - 4, y - 5, 1, it.x, y, ITEM_R);
-  disc.addColorStop(0, "#ffffff");
-  disc.addColorStop(1, "#dfe7f1");
-  g.fillStyle = disc;
-  g.beginPath(); g.arc(it.x, y, ITEM_R, 0, Math.PI * 2); g.fill();
-  g.lineWidth = 3;
-  g.strokeStyle = info.color;
-  g.stroke();
-  g.fillStyle = info.color;
-  g.lineCap = "round";
-  if (it.type === "heal") {
-    g.fillRect(it.x - 7, y - 2.5, 14, 5);
-    g.fillRect(it.x - 2.5, y - 7, 5, 14);
-  } else if (it.type === "rapid") {
-    for (const dx of [-4, 3]) {
-      g.beginPath();
-      g.moveTo(it.x + dx - 3, y - 6); g.lineTo(it.x + dx + 3, y); g.lineTo(it.x + dx - 3, y + 6);
-      g.stroke();
-    }
-  } else if (it.type === "triple") {
-    for (const dy of [-6, 0, 6]) {
-      g.beginPath(); g.arc(it.x, y + dy, 2.6, 0, Math.PI * 2); g.fill();
-    }
-  } else if (it.type === "ammo") {
-    for (const dx of [-5, 0, 5]) {
-      g.fillRect(it.x + dx - 1.6, y - 3, 3.2, 9);
-      g.beginPath(); g.arc(it.x + dx, y - 3, 1.6, Math.PI, 0); g.fill();
-    }
-  } else {
-    g.beginPath();
-    g.moveTo(it.x, y - 8); g.lineTo(it.x + 7, y - 4); g.lineTo(it.x + 6, y + 3);
-    g.lineTo(it.x, y + 8); g.lineTo(it.x - 6, y + 3); g.lineTo(it.x - 7, y - 4); g.closePath();
-    g.fill();
-  }
-  g.restore();
+  const dim = it.despawnAt - now < 3000 && Math.floor(now / 140) % 2;
+  g.globalAlpha = 0.25;
+  g.drawImage(silhouette("tile", info.tile, "#141830"), snap(it.x) - 10, snap(it.y) - 2, 32, 32);
+  drawDisc(g, it.x, y, 13, "#ffffff", dim ? 0.15 : 0.45);
+  g.globalAlpha = dim ? 0.35 : 1;
+  pixelRing(g, it.x, y, 28, 4, INK);
+  pixelRing(g, it.x, y, 26, 4, info.color, 3, t * 10);
+  g.drawImage(sprite("tile", info.tile), snap(it.x) - 16, snap(y) - 16, 32, 32);
+  g.globalAlpha = 1;
+}
+
+export function drawCrosshair(g, x, y) {
+  const ink = silhouette("tile", 27, INK);
+  const cx = Math.round(x) - 16, cy = Math.round(y) - 16;
+  for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) g.drawImage(ink, cx + dx, cy + dy, 32, 32);
+  g.drawImage(sprite("tile", 27), cx, cy, 32, 32);
 }
 
 /* ─────────────────────────────────────────────
-   HẠT HIỆU ỨNG
-   k: undefined (chấm), "glow" (sáng cộng màu), "ring" (sóng xung kích),
-      "smoke" (khói phình ra), "spark" (tia lửa)
+   HẠT HIỆU ỨNG: toàn ô vuông
+   k: undefined (mảnh vụn), "glow" (lửa, co lại dần), "ring" (sóng nổ),
+      "smoke" (khói nở ra), "boom" (4 khung hình nổ của bộ sprite)
 ───────────────────────────────────────────── */
+const BOOM = [5, 6, 7, 8];
 export function drawParticles(g, parts) {
-  let mode = "source-over";
-  const setMode = m => { if (m !== mode) { g.globalCompositeOperation = m; mode = m; } };
   for (const p of parts) {
     const a = Math.max(0, Math.min(1, p.life));
     const age = 1 - a;
-    if (p.k === "ring") {
-      setMode("lighter");
-      g.globalAlpha = a * 0.8;
-      g.strokeStyle = p.c;
-      g.lineWidth = 1 + 4 * a;
-      g.beginPath(); g.arc(p.x, p.y, p.s + age * p.grow, 0, Math.PI * 2); g.stroke();
-    } else if (p.k === "glow") {
-      setMode("lighter");
+    if (p.k === "boom") {
+      const s = 16 * p.s;
+      g.globalAlpha = 1;
+      g.drawImage(sprite("tile", BOOM[Math.min(3, Math.floor(age * 4))]), snap(p.x - s / 2), snap(p.y - s / 2), s, s);
+    } else if (p.k === "ring") {
       g.globalAlpha = a;
-      g.fillStyle = p.c;
-      g.beginPath(); g.arc(p.x, p.y, p.s * (0.5 + age * 0.9), 0, Math.PI * 2); g.fill();
-    } else if (p.k === "smoke") {
-      setMode("source-over");
-      g.globalAlpha = a * 0.45;
-      g.fillStyle = p.c;
-      g.beginPath(); g.arc(p.x, p.y, p.s * (1 + age * 2.2), 0, Math.PI * 2); g.fill();
-    } else if (p.k === "spark") {
-      setMode("lighter");
-      g.globalAlpha = a;
-      g.strokeStyle = p.c;
-      g.lineWidth = 1.6;
-      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); g.stroke();
+      pixelRing(g, p.x, p.y, p.s + age * p.grow, a > 0.5 ? 6 : 4, p.c, a > 0.5 ? 0 : 2);
     } else {
-      setMode("source-over");
-      g.globalAlpha = a;
+      const k = p.k === "smoke" ? 1 + age * 1.6 : p.k === "glow" ? 0.4 + a * 0.9 : 1;
+      const s = Math.max(PX, snap(p.s * 2 * k));
+      // khói tan theo nấc thay vì mờ mượt
+      g.globalAlpha = p.k === "smoke" ? Math.ceil(a * 4) / 6 : a > 0.25 ? 1 : 0.6;
       g.fillStyle = p.c;
-      g.beginPath(); g.arc(p.x, p.y, p.s * (p.grow ? 2 - p.life : 1), 0, Math.PI * 2); g.fill();
+      g.fillRect(snap(p.x) - s / 2, snap(p.y) - s / 2, s, s);
     }
   }
   g.globalAlpha = 1;
-  g.globalCompositeOperation = "source-over";
-}
-
-export function burst(parts, x, y, n, colors, speed = 180, size = 3) {
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const v = speed * (0.3 + Math.random());
-    parts.push({
-      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1,
-      s: size * (0.5 + Math.random()), c: colors[i % colors.length], g: 300,
-    });
-  }
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -874,45 +570,49 @@ function radial(parts, x, y, n, mk) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2;
     const p = mk(i);
-    const v = p.v;
-    parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, ...p });
+    parts.push({ x, y, vx: Math.cos(a) * p.v, vy: Math.sin(a) * p.v, life: 1, ...p });
   }
 }
 
-/** Vụ nổ nhiều lớp: sóng xung kích, cầu lửa, tia lửa, mảnh vỡ, khói */
+export function burst(parts, x, y, n, colors, speed = 180, size = 3) {
+  radial(parts, x, y, n, i => ({ v: speed * rand(0.3, 1.3), s: size * rand(0.5, 1.3), c: colors[i % colors.length], fade: 1.9 }));
+}
+
+/** Vụ nổ nhiều lớp: khói, lửa, mảnh vỡ, sóng xung kích, khung hình nổ */
 export function explode(parts, x, y, scale = 1) {
-  parts.push({ k: "ring", x, y, vx: 0, vy: 0, life: 1, fade: 2.4, s: 6, grow: 80 * scale, c: "#fff1c9" });
-  radial(parts, x, y, Math.round(14 * scale), i => ({
-    k: "glow", v: rand(30, 150) * scale, s: rand(7, 15) * scale, c: ["#fff3b0", "#ffc14d", "#ff7a1a"][i % 3], g: -30, fade: 1.7,
-  }));
-  radial(parts, x, y, Math.round(16 * scale), () => ({ k: "spark", v: rand(220, 440), s: 1, c: "#ffd27a", g: 320, fade: 1.8 }));
-  radial(parts, x, y, Math.round(8 * scale), i => ({ v: rand(120, 300), s: rand(2, 3.6), c: i % 2 ? "#2b2b2b" : "#5a5a5a", g: 520, fade: 0.9 }));
   radial(parts, x, y, Math.round(10 * scale), i => ({
-    k: "smoke", v: rand(15, 60), s: rand(6, 10) * scale, c: i % 2 ? "#4a4a4a" : "#6f6f6f", g: -25, fade: 0.55,
+    k: "smoke", v: rand(20, 80), s: rand(4, 8) * scale, c: i % 2 ? "#434a5f" : "#757b9a", fade: 0.8,
   }));
+  radial(parts, x, y, Math.round(16 * scale), i => ({
+    k: "glow", v: rand(40, 190) * scale, s: rand(4, 8) * scale, c: ["#ffffff", "#ffbd20", "#fc683b", "#de4b1e"][i % 4], fade: 1.7,
+  }));
+  radial(parts, x, y, Math.round(10 * scale), i => ({ v: rand(160, 360), s: rand(2, 3.5), c: i % 2 ? "#434a5f" : "#afb3c5", fade: 1.2 }));
+  parts.push({ k: "ring", x, y, vx: 0, vy: 0, life: 1, fade: 2.6, s: 10, grow: 80 * scale, c: "#fff3c4" });
+  parts.push({ k: "boom", x, y, vx: 0, vy: 0, life: 1, fade: 2.8, s: 6 * scale });
 }
 
 /** Chớp lửa đầu nòng */
 export function muzzleFlash(parts, x, y, a, color) {
-  parts.push({ k: "glow", x, y, vx: Math.cos(a) * 40, vy: Math.sin(a) * 40, life: 1, s: 8, c: "#fff6c8", fade: 9 });
+  parts.push({ k: "boom", x, y, vx: Math.cos(a) * 40, vy: Math.sin(a) * 40, life: 1, s: 1.5, fade: 11 });
   for (let i = 0; i < 3; i++) {
-    const d = a + rand(-0.45, 0.45);
-    parts.push({ k: "spark", x, y, vx: Math.cos(d) * 260, vy: Math.sin(d) * 260, life: 1, s: 1, c: color, fade: 7 });
+    const d = a + rand(-0.5, 0.5);
+    parts.push({ x, y, vx: Math.cos(d) * 240, vy: Math.sin(d) * 240, life: 1, s: 1.5, c: color, fade: 6 });
   }
 }
 
 /** Tia lửa khi đạn trúng */
 export function hitSparks(parts, x, y) {
-  parts.push({ k: "glow", x, y, vx: 0, vy: 0, life: 1, s: 7, c: "#fff1b8", fade: 6 });
-  radial(parts, x, y, 7, () => ({ k: "spark", v: rand(120, 260), s: 1, c: "#ffd27a", g: 200, fade: 3 }));
+  parts.push({ k: "boom", x, y, vx: 0, vy: 0, life: 1, s: 2, fade: 5 });
+  radial(parts, x, y, 7, i => ({ v: rand(120, 260), s: 1.6, c: i % 2 ? "#ffbd20" : "#ffffff", fade: 3 }));
 }
 
 export function stepParticles(parts, dt) {
+  const drag = Math.max(0, 1 - dt * 2.2);
   for (const p of parts) {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    p.vy += (p.g ?? 0) * dt;
-    p.vx *= 1 - dt * 1.5;
+    p.vx *= drag;
+    p.vy *= drag;
     p.life -= dt * (p.fade ?? 1.3);
   }
   for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
@@ -920,14 +620,14 @@ export function stepParticles(parts, dt) {
 }
 
 /* ── Phòng tập: mục tiêu bay theo quỹ đạo cố định, không bắn lại ── */
-export const TARGET_COLORS = { body: "#94a3b8", dark: "#475569", light: "#d5dde8", label: "Mục tiêu" };
-const TARGET_PATHS = [
-  { cx: 640, cy: 200, ax: 260, ay: 60, f1: 0.35, f2: 0.7, ph: 0 },
-  { cx: 450, cy: 420, ax: 80, ay: 50, f1: 0.5, f2: 0.33, ph: 2 },
-  { cx: 900, cy: 420, ax: 150, ay: 70, f1: 0.42, f2: 0.6, ph: 4 },
-];
+const TARGET_SHIPS = [13, 12, 15]; // bản xám của máy bay người chơi
+export const TARGET_COLORS = { body: "#afb3c5", dark: "#757b9a", light: "#dce1e7", label: "Mục tiêu", ship: 13 };
 export function makeTargets(map) {
-  return (map?.targets ?? TARGET_PATHS).map((p, i) => ({ id: i, ...p, x: p.cx, y: p.cy, a: 0, hp: MAX_HP, alive: true, respawnAt: 0, flash: 0 }));
+  return map.targets.map((p, i) => ({
+    id: i, ...p, ship: TARGET_SHIPS[i % TARGET_SHIPS.length],
+    colors: { ...TARGET_COLORS, ship: TARGET_SHIPS[i % TARGET_SHIPS.length] },
+    x: p.cx, y: p.cy, a: 0, hp: MAX_HP, alive: true, respawnAt: 0, flash: 0,
+  }));
 }
 export function stepTarget(d, t, dt) {
   const k = t + d.ph;

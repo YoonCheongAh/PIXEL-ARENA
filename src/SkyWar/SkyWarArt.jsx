@@ -1,0 +1,81 @@
+import { useEffect, useRef } from "react";
+import { mapLayer } from "./skyWarEngine";
+import { getMap } from "./skyWarMaps";
+import { loadSprites } from "./skyWarSprites";
+
+/** Ảnh thu nhỏ vẽ từ chính bản đồ. Nhiều id → chia thành các dải dọc. */
+export function MapArt({ ids, className }) {
+  const ref = useRef(null);
+  const key = ids.join(",");
+  useEffect(() => {
+    let off = false;
+    loadSprites().then(() => {
+      const c = ref.current;
+      if (off || !c) return;
+      const g = c.getContext("2d");
+      const list = key.split(",");
+      const w = c.width / list.length;
+      list.forEach((id, i) => g.drawImage(mapLayer(getMap(id)).canvas, i * w, 0, w, c.height, i * w, 0, w, c.height));
+    }).catch(() => {});
+    return () => { off = true; };
+  }, [key]);
+  return <canvas ref={ref} width={640} height={360} className={className} aria-hidden="true" />;
+}
+
+/** Icon vẽ bằng lưới ký tự, mỗi ký tự là một ô vuông */
+function BitIcon({ rows, colors, size }) {
+  return (
+    <svg width={rows[0].length * size} height={rows.length * size} viewBox={`0 0 ${rows[0].length} ${rows.length}`}
+      shapeRendering="crispEdges" aria-hidden="true">
+      {rows.flatMap((row, y) => [...row].map((ch, x) => (
+        colors[ch] ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={colors[ch]} /> : null
+      )))}
+    </svg>
+  );
+}
+
+const TROPHY = [
+  "...oooooooo...",
+  ".oooywyyydooo.",
+  "oyyoywyyydoyyo",
+  "oy.oywyyydo.yo",
+  "oyooywyyydooyo",
+  ".oyoywyyydoyo.",
+  "..ooywyyydoo..",
+  "....oyyydo....",
+  ".....oydo.....",
+  ".....oydo.....",
+  "....oyyydo....",
+  "...oobbbboo...",
+  "...obbbbbbo...",
+  "...oooooooo...",
+];
+export function TrophyIcon() {
+  return <BitIcon rows={TROPHY} size={5} colors={{ o: "#2a2f42", y: "#ffbd20", w: "#fff3c4", d: "#e2a106", b: "#b47253" }} />;
+}
+
+const SPEAKER = [
+  "....#......",
+  "...##...#..",
+  "..###.#..#.",
+  "#####..#.#.",
+  "#####..#.#.",
+  "#####..#.#.",
+  "..###.#..#.",
+  "...##...#..",
+  "....#......",
+];
+const SPEAKER_OFF = [
+  "....#......",
+  "...##......",
+  "..###.#...#",
+  "#####..#.#.",
+  "#####...#..",
+  "#####..#.#.",
+  "..###.#...#",
+  "...##......",
+  "....#......",
+];
+export function SpeakerIcon({ muted }) {
+  return <BitIcon rows={muted ? SPEAKER_OFF : SPEAKER} size={2} colors={{ "#": "currentColor" }} />;
+}

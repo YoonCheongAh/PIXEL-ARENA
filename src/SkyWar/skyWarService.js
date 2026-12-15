@@ -4,10 +4,11 @@
    rooms/{id}/status, players, members        — như các game khác
    rooms/{id}/sky       — trạng thái ván (tần suất thấp, vào React state):
         { round, phase: "fight"|"roundEnd"|"matchEnd", startAt, endAt, seed,
-          alive: {role: true|false}, wins: {role: n}, roundWinner, matchWinner,
-          taken: {itemKey: role} }
+          alive: {role: true|false}, taken: {itemKey: role}, teams: {role: phe} (chỉ khi chia phe),
+          wins: {bên: n}, roundWinner, matchWinner } — "bên" là phe hoặc người chơi, xem skyWarTeams.js
    rooms/{id}/skylive/{role} — vị trí/máu máy bay, ~15 lần/giây (KHÔNG vào React)
    rooms/{id}/skyshots/{push} — mỗi phát bắn { r, x, y, a, t, rd }
+   rooms/{id}/skycrash/{push} — hai máy bay đâm nhau, cả hai bên cùng áp dụng (xem skyWarCrash.js)
    rooms/{id}/skyfeed/{push}  — dòng sự kiện "A bắn hạ B"
 
    Không nghe cả node phòng (như listenRoom) vì skylive/skyshots ghi liên tục.
@@ -16,13 +17,14 @@
 ───────────────────────────────────────────── */
 import { ref, set, get, update, remove, push, onValue, runTransaction, onDisconnect } from "firebase/database";
 import { db, requireUid, serverNow } from "../firebase";
-import { SLOTS } from "./skyWarEngine";
+import {
+  SLOTS, TEAM_IDS, onlineRoles, teamOf, smallerTeam, shuffleTeams, startProblem, assignShips, takeShip, changeTeam, applyDeath,
+} from "./skyWarTeams";
 import { normCfg, normField, DEFAULT_CFG } from "./skyWarConfig";
 import { resolveMap } from "./skyWarMaps";
 
 export const GAME_TYPE = "skywar";
 export const MAX_PLAYERS = 4;
-export const WINS_TO_MATCH = 5;
 export const COUNTDOWN_MS = 3000;
 export const ROUND_END_MS = 3500;
 
@@ -33,14 +35,14 @@ function genRoomId() {
 
 const roomRef = (id, sub = "") => ref(db, `rooms/${id}${sub ? `/${sub}` : ""}`);
 
-export async function createSkyRoom(name, { avatar = "", cfg = DEFAULT_CFG } = {}) {
+export async function createSkyRoom(name, { avatar = "", ship, cfg = DEFAULT_CFG } = {}) {
   const uid = requireUid();
   const roomId = genRoomId();
   await set(roomRef(roomId), {
     status: "waiting",
     gameType: GAME_TYPE,
     members: { [uid]: true },
-    players: { player1: { name, avatar, online: true, uid } },
+    players: { player1: { name, avatar, online: true, uid, ship: ship ?? null, team: "left" } },
     skycfg: normCfg(cfg),
     createdAt: Date.now(),
   });
@@ -50,7 +52,7 @@ export async function createSkyRoom(name, { avatar = "", cfg = DEFAULT_CFG } = {
 
 /** Vào phòng bằng update() nhiều đường dẫn (rules cho người lạ tạo đúng 1 ghế trống).
  *  2 người cùng vào một ghế → người sau bị rules từ chối → thử ghế kế tiếp. */
-export async function joinSkyRoom(roomId, name, { avatar = "" } = {}) {
+export async function joinSkyRoom(roomId, name, { avatar = "", ship } = {}) {
   const uid = requireUid();
   for (let attempt = 0; attempt < 4; attempt++) {
     const snap = await get(roomRef(roomId));
@@ -69,7 +71,7 @@ export async function joinSkyRoom(roomId, name, { avatar = "" } = {}) {
     try {
       await update(roomRef(roomId), {
         [`members/${uid}`]: true,
-        [`players/${slot}`]: { name, avatar, online: true, uid },
+        [`players/${slot}`]: { name, avatar, online: true, uid, ship: ship ?? null, team: smallerTeam(players) },
         status: "ready",
       });
       onDisconnect(roomRef(roomId, `players/${slot}/online`)).set(false);
@@ -93,12 +95,12 @@ export function listenSkyMeta(roomId, cb) {
   return () => offs.forEach(f => f());
 }
 
-export function onlineRoles(players) {
-  return SLOTS.filter(r => players?.[r] && players[r].online !== false);
-}
+/** Các bên tham gia: 2 phe, hoặc từng người khi đấu đơn */
+const sidesFor = (roles, cfg) => (cfg?.mode === "team" ? TEAM_IDS : roles);
 
-function freshSky(roles, round, wins, cfg, prevMap) {
+function freshSky(players, round, wins, cfg, prevMap) {
   const c = normCfg(cfg);
+  const roles = onlineRoles(players);
   return {
     round,
     cfg: c,
@@ -107,12 +109,14 @@ function freshSky(roles, round, wins, cfg, prevMap) {
     startAt: serverNow() + COUNTDOWN_MS,
     seed: Math.floor(Math.random() * 1e9),
     alive: Object.fromEntries(roles.map(r => [r, true])),
-    wins: wins ?? Object.fromEntries(roles.map(r => [r, 0])),
+    wins: Object.fromEntries(sidesFor(roles, c).map(s => [s, 0]).concat(Object.entries(wins ?? {}))),
+    ships: assignShips(players, c),
+    ...(c.mode === "team" ? { teams: Object.fromEntries(roles.map(r => [r, teamOf(players, r)])) } : null),
   };
 }
 
 function clearChannels(roomId) {
-  return update(roomRef(roomId), { skylive: null, skyshots: null, skyfeed: null });
+  return update(roomRef(roomId), { skylive: null, skyshots: null, skycrash: null, skyfeed: null });
 }
 
 /** Chủ phòng đổi 1 chỉ số trong phòng chờ */
@@ -123,13 +127,48 @@ export function setCfgAll(roomId, cfg) {
   return set(roomRef(roomId, "skycfg"), normCfg(cfg)).catch(() => {});
 }
 
+async function playersTx(roomId, fn) {
+  try {
+    const res = await runTransaction(roomRef(roomId, "players"), players => (players === null ? null : fn(players)));
+    return res.committed;
+  } catch {
+    return false;
+  }
+}
+
+/** Đổi máy bay trong phòng chờ. Transaction để hai người không lấy trùng một chiếc */
+export function pickShip(roomId, role, ship, cfg) {
+  return playersTx(roomId, players => (takeShip(players, cfg, role, ship) ? players : undefined));
+}
+
+export function setTeam(roomId, role, team, cfg) {
+  return playersTx(roomId, players => (changeTeam(players, cfg, role, team) ? players : undefined));
+}
+/** Đổi màu phe. Transaction để hai phe không lấy trùng một màu cùng lúc */
+export async function setTeamColor(roomId, team, color) {
+  try {
+    await runTransaction(roomRef(roomId, "skycfg"), raw => {
+      if (raw === null) return null;
+      const cfg = normCfg(raw);
+      const [mine, other] = team === "left" ? ["colorL", "colorR"] : ["colorR", "colorL"];
+      if (cfg[other] === color) return;
+      return { ...cfg, [mine]: color };
+    });
+  } catch { /* màu cũ giữ nguyên */ }
+}
+export function randomTeams(roomId) {
+  return playersTx(roomId, players => {
+    for (const [r, team] of Object.entries(shuffleTeams(onlineRoles(players)))) players[r].team = team;
+    return players;
+  });
+}
+
 export async function startMatch(roomId, players, cfg) {
-  const roles = onlineRoles(players);
-  if (roles.length < 2) return false;
+  if (startProblem(players, cfg)) return false;
   await update(roomRef(roomId), {
     status: "playing",
-    sky: freshSky(roles, 1, undefined, cfg),
-    skylive: null, skyshots: null, skyfeed: null,
+    sky: freshSky(players, 1, undefined, cfg),
+    skylive: null, skyshots: null, skycrash: null, skyfeed: null,
   });
   return true;
 }
@@ -147,27 +186,9 @@ async function skyTx(roomId, fn) {
   }
 }
 
-/** Đánh dấu một máy bay bị hạ; nếu còn ≤1 máy → chốt ván / trận. */
-export function markDead(roomId, role, round) {
-  return skyTx(roomId, sky => {
-    if (sky.round !== round || sky.phase !== "fight" || !sky.alive?.[role]) return; // huỷ
-    sky.alive[role] = false;
-    const living = Object.keys(sky.alive).filter(r => sky.alive[r]);
-    if (living.length <= 1) {
-      const winner = living[0] ?? null;
-      sky.wins = sky.wins || {};
-      if (winner) sky.wins[winner] = (sky.wins[winner] ?? 0) + 1;
-      sky.roundWinner = winner;
-      sky.endAt = serverNow();
-      if (winner && sky.wins[winner] >= (sky.cfg?.wins ?? WINS_TO_MATCH)) {
-        sky.phase = "matchEnd";
-        sky.matchWinner = winner;
-      } else {
-        sky.phase = "roundEnd";
-      }
-    }
-    return sky;
-  });
+/** Đánh dấu một máy bay bị hạ; luật chốt ván nằm ở applyDeath */
+export function markDead(roomId, role, round, byCrash = false) {
+  return skyTx(roomId, sky => applyDeath(sky, role, round, byCrash, serverNow()));
 }
 
 /** Sang ván mới — mọi máy cùng gọi, transaction + số ván đảm bảo chỉ chạy 1 lần */
@@ -176,15 +197,14 @@ export async function nextRound(roomId, round, players) {
   const ok = await skyTx(roomId, sky => {
     if (sky.round !== round || sky.phase !== "roundEnd") return;
     if (serverNow() < (sky.endAt ?? 0) + ROUND_END_MS) return;
-    if (roles.length < 2) {
-      // Không đủ người để đánh tiếp → người còn lại (nhiều ván thắng nhất) vô địch
+    if (startProblem(players, sky.cfg)) {
+      // Chỉ còn một bên (hoặc không còn ai) → bên còn lại, không thì bên nhiều ván thắng nhất, vô địch
       const wins = sky.wins || {};
-      const best = roles[0] ?? Object.keys(wins).sort((a, b) => (wins[b] ?? 0) - (wins[a] ?? 0))[0] ?? null;
+      const left = roles[0] && (sky.cfg?.mode === "team" ? teamOf(players, roles[0]) : roles[0]);
+      const best = left ?? Object.keys(wins).sort((a, b) => (wins[b] ?? 0) - (wins[a] ?? 0))[0] ?? null;
       return { ...sky, phase: "matchEnd", matchWinner: best, endAt: serverNow() };
     }
-    const wins = { ...(sky.wins || {}) };
-    roles.forEach(r => { wins[r] = wins[r] ?? 0; });
-    return freshSky(roles, round + 1, wins, sky.cfg, sky.map);
+    return freshSky(players, round + 1, sky.wins, sky.cfg, sky.map);
   });
   if (ok) clearChannels(roomId).catch(() => {});
   return ok;
@@ -192,11 +212,9 @@ export async function nextRound(roomId, round, players) {
 
 /** Đấu lại ngay với những người đang online (giữ phòng, reset số ván thắng) */
 export async function rematch(roomId, players) {
-  const roles = onlineRoles(players);
-  if (roles.length < 2) return false;
   const ok = await skyTx(roomId, sky => {
-    if (sky.phase !== "matchEnd") return;
-    return freshSky(roles, (sky.round ?? 0) + 1, undefined, sky.cfg, sky.map);
+    if (sky.phase !== "matchEnd" || startProblem(players, sky.cfg)) return;
+    return freshSky(players, (sky.round ?? 0) + 1, undefined, sky.cfg, sky.map);
   });
   if (ok) clearChannels(roomId).catch(() => {});
   return ok;
@@ -204,7 +222,7 @@ export async function rematch(roomId, players) {
 
 /** Về phòng chờ: cho người mới vào, dọn ghế của người đã thoát */
 export async function backToLobby(roomId, players) {
-  const updates = { status: "ready", sky: null, skylive: null, skyshots: null, skyfeed: null };
+  const updates = { status: "ready", sky: null, skylive: null, skyshots: null, skycrash: null, skyfeed: null };
   for (const r of SLOTS) if (players?.[r] && players[r].online === false) updates[`players/${r}`] = null;
   await update(roomRef(roomId), updates);
 }
@@ -225,6 +243,10 @@ export function sendLive(roomId, role, state) {
 
 export function sendShot(roomId, shot) {
   push(roomRef(roomId, "skyshots"), shot).catch(() => {});
+}
+
+export function sendCrash(roomId, crash) {
+  push(roomRef(roomId, "skycrash"), crash).catch(() => {});
 }
 
 export function sendFeed(roomId, text, round) {

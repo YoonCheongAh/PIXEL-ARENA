@@ -1,3 +1,4 @@
+import PixelSprite from "./SkyWar/PixelSprite";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { usePathname, gameFromPath, gamePath, navigate } from "./router";
 import { useAuth } from "./auth/AuthContext";
@@ -590,13 +591,12 @@ const HUB_STYLES = `
 
   /* ── Scribble thumb ── */
   /* ── Sky War thumb ── */
-  .swt-thumb { position: relative; z-index: 1; width: 100%; height: 100%; overflow: hidden;
-    background: linear-gradient(#1e4f8f, #5aa9e6 65%, #a8dcff); }
-  .swt-hill { position: absolute; bottom: -30px; width: 60%; height: 70px; border-radius: 50% 50% 0 0; background: #3f9a4a; }
-  .swt-plane { position: absolute; width: 34px; height: 34px; animation: swt-fly 2.6s ease-in-out infinite; }
-  .swt-shot { position: absolute; height: 3px; width: 18px; border-radius: 2px; background: #ffe08a; box-shadow: 0 0 6px #ffd23f; }
-  @keyframes swt-fly { 0%,100% { transform: translateY(0) rotate(var(--r)); } 50% { transform: translateY(-6px) rotate(var(--r)); } }
-  @media (prefers-reduced-motion: reduce) { .swt-plane { animation: none; transform: rotate(var(--r)); } }
+  .swt-thumb { position: relative; z-index: 1; width: 100%; height: 100%; overflow: hidden; background: #dff6f5; }
+  .swt-isle { position: absolute; display: grid; grid-template-columns: repeat(4, 32px); line-height: 0; }
+  .swt-plane { position: absolute !important; rotate: var(--r); filter: drop-shadow(6px 8px 0 rgba(20,24,48,.28)); animation: swt-fly 1.8s steps(3) infinite alternate; }
+  .swt-shot { position: absolute; width: 14px; height: 6px; background: #ffbd20; border: 2px solid #434a5f; rotate: var(--r); }
+  @keyframes swt-fly { from { translate: 0 0; } to { translate: 0 -6px; } }
+  @media (prefers-reduced-motion: reduce) { .swt-plane { animation: none; } }
   /* ── Neon Hop thumb ── */
   .nhp-thumb { position: relative; z-index: 1; width: 100%; height: 100%; overflow: hidden;
     background: linear-gradient(#07061a, #2a0f4a 70%, #5a1a6a); }
@@ -1120,20 +1120,19 @@ function NeonHopThumb() {
   );
 }
 
+// Đảo ghép từ bộ ô gạch của Sky War (số thứ tự ô, 4 cột)
+const SWT_ISLE = [37, 38, 38, 39, 49, 48, 50, 51, 49, 50, 60, 51, 61, 62, 62, 63];
 function SkyWarThumb() {
-  const plane = (c, style) => (
-    <svg className="swt-plane" style={style} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M2 12l7-2 4-7h2l-2 7 6-1 2-3h1.5l-1 4 1 4H21l-2-3-6-1 2 7h-2l-4-7-7-2z" fill={c} />
-    </svg>
-  );
+  const isle = style => <div className="swt-isle" style={style}>{SWT_ISLE.map((i, k) => <PixelSprite key={k} i={i} scale={2} />)}</div>;
   return (
-    <div className="swt-thumb">
-      <div className="swt-hill" style={{ left: "-10%" }} />
-      <div className="swt-hill" style={{ right: "-14%", height: 90 }} />
-      {plane("#ef476f", { left: "18%", top: "30%", "--r": "-12deg" })}
-      <div className="swt-shot" style={{ left: "34%", top: "34%", transform: "rotate(-12deg)" }} />
-      {plane("#3a86ff", { right: "18%", top: "22%", "--r": "195deg", animationDelay: "-1.2s" })}
-      {plane("#ffbe0b", { left: "52%", top: "58%", "--r": "20deg", animationDelay: "-0.6s" })}
+    <div className="swt-thumb" aria-hidden="true">
+      {isle({ left: "-8%", top: "28%" })}
+      {isle({ right: "-6%", top: "-30%" })}
+      <PixelSprite sheet="ship" i={1} scale={1.5} className="swt-plane" style={{ left: "14%", top: "24%", "--r": "78deg" }} />
+      <div className="swt-shot" style={{ left: "40%", top: "42%", "--r": "-8deg" }} />
+      <div className="swt-shot" style={{ left: "52%", top: "39%", "--r": "-8deg" }} />
+      <PixelSprite sheet="ship" i={0} scale={1.5} className="swt-plane" style={{ right: "12%", top: "10%", "--r": "-98deg", animationDelay: "-1.2s" }} />
+      <PixelSprite sheet="ship" i={3} scale={1.5} className="swt-plane" style={{ left: "54%", top: "58%", "--r": "-30deg", animationDelay: "-.6s" }} />
     </div>
   );
 }

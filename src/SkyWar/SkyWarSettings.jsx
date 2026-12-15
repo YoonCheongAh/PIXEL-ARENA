@@ -1,11 +1,7 @@
 import { useRef } from "react";
-import { CFG_FIELDS, DEFAULT_CFG, MAP_CHOICES, normField } from "./skyWarConfig";
-import { MAPS } from "./skyWarMaps";
-
-const RANDOM_SWATCH = `conic-gradient(from 200deg, ${Object.values(MAPS).map((m, i, a) => {
-  const c = m.swatch.match(/#[0-9a-f]{6}/gi);
-  return `${c[1]} ${(i / a.length) * 100}% ${((i + 1) / a.length) * 100}%`;
-}).join(", ")})`;
+import { CFG_FIELDS, MAP_CHOICES, normField, isStatChanged } from "./skyWarConfig";
+import { MAPS, MAP_IDS } from "./skyWarMaps";
+import { MapArt } from "./SkyWarArt";
 
 function MapPicker({ value, onChange }) {
   const readOnly = !onChange;
@@ -30,7 +26,8 @@ function MapPicker({ value, onChange }) {
               if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); pick(i + 1); }
               if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); pick(i - 1); }
             }}>
-            <span className="sw-map-art" style={{ background: m ? m.swatch : RANDOM_SWATCH }} aria-hidden="true">
+            <span className="sw-map-art" aria-hidden="true">
+              <MapArt ids={m ? [id] : MAP_IDS} />
               {!m && <span className="sw-map-q">?</span>}
             </span>
             <span className="sw-map-name">{m ? m.name : "Ngẫu nhiên"}</span>
@@ -45,9 +42,10 @@ function MapPicker({ value, onChange }) {
 /**
  * Bảng chỉnh bản đồ và chỉ số trận. `onChange(key, value)` = null → chỉ xem (người không phải chủ phòng).
  */
-export default function SkyWarSettings({ cfg, onChange, onReset, title = "Chỉ số trận đấu", note }) {
+export default function SkyWarSettings({ cfg, onChange, onReset, title = "Chỉ số trận đấu", note, practice = false }) {
   const readOnly = !onChange;
-  const changed = Object.keys(DEFAULT_CFG).some(k => cfg[k] !== DEFAULT_CFG[k]);
+  const showFriendly = !practice && cfg.mode === "team";
+  const changed = isStatChanged(cfg) || (showFriendly && cfg.friendly);
   return (
     <section className="sw-settings" aria-labelledby="sw-settings-h">
       <div className="sw-settings-head">
@@ -60,6 +58,12 @@ export default function SkyWarSettings({ cfg, onChange, onReset, title = "Chỉ 
       <h3 className="sw-settings-sub">Bản đồ</h3>
       <MapPicker value={cfg.map} onChange={readOnly ? null : v => onChange("map", v)} />
       <h3 className="sw-settings-sub">Chỉ số</h3>
+      {showFriendly && (
+        <label className={`sw-check${cfg.friendly ? " mod" : ""}`}>
+          <input type="checkbox" checked={cfg.friendly} disabled={readOnly} onChange={e => onChange("friendly", e.target.checked)} />
+          <span>Bắn trúng đồng đội<small>Bật thì đạn và cú đâm làm cả đồng đội mất máu. Tắt thì đạn bay xuyên qua đồng đội.</small></span>
+        </label>
+      )}
       <div className="sw-settings-grid">
         {CFG_FIELDS.map(f => {
           const v = cfg[f.key];

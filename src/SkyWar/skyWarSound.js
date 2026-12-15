@@ -60,6 +60,7 @@ export const sfx = {
   ammo: () => [440, 440].forEach((f, i) => tone({ type: "square", from: f, to: f * 1.5, dur: 0.05, vol: 0.06, delay: i * 0.08 })),
   shieldBreak: () => { noise({ dur: 0.25, vol: 0.18, cutoff: 4000 }); [1400, 900, 600].forEach((f, i) => tone({ type: "triangle", from: f, to: f * 0.6, dur: 0.12, vol: 0.07, delay: i * 0.05 })); },
   beep: (hi) => tone({ type: "square", from: hi ? 1046 : 523, dur: hi ? 0.25 : 0.12, vol: 0.06 }),
+  zone: () => [392, 311, 392, 311].forEach((f, i) => tone({ type: "square", from: f, dur: 0.16, vol: 0.07, delay: i * 0.2 })),
   win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: "triangle", from: f, dur: 0.16, vol: 0.1, delay: i * 0.1 })),
 };
 

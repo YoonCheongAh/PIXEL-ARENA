@@ -2,171 +2,249 @@ import { useEffect, useRef, useState } from "react";
 import { ref, onValue, onDisconnect, update } from "firebase/database";
 import { db } from "../firebase";
 import { useAuth } from "../auth/AuthContext";
-import UserAvatar from "../components/UserAvatar";
 import { readInviteRoom, useRoomUrlSync, copyInviteLink } from "../router";
-import { useGameStyles, isSubmitEnter } from "../shared/gameUi";
-import { SLOTS, COLORS, ITEM_TYPES } from "./skyWarEngine";
-import { DEFAULT_CFG, loadSavedCfg, saveCfgLocal } from "./skyWarConfig";
+import { loadFonts, useGameStyles, isSubmitEnter } from "../shared/gameUi";
+import { ITEM_TYPES } from "./skyWarEngine";
+import { SLOTS, TEAM_IDS, TEAM_MAX, COLOR_IDS, colorOf, teamInfo, onlineRoles, assignShips, lookOfShip, teamOf, shipName, startProblem } from "./skyWarTeams";
+import { DEFAULT_CFG, resetCfg, loadSavedCfg, saveCfgLocal, loadShipLocal, saveShipLocal } from "./skyWarConfig";
 import SkyWarSettings from "./SkyWarSettings";
+import PlanePicker from "./PlanePicker";
 import {
-  createSkyRoom, joinSkyRoom, listenSkyMeta, onlineRoles, startMatch, leaveSkyRoom,
-  setCfgField, setCfgAll, MAX_PLAYERS,
+  createSkyRoom, joinSkyRoom, listenSkyMeta, startMatch, leaveSkyRoom,
+  setCfgField, setCfgAll, pickShip, setTeam, setTeamColor, randomTeams, MAX_PLAYERS,
 } from "./skyWarService";
 import SkyWarGame from "./SkyWarGame";
+import PixelSprite from "./PixelSprite";
+import { MapArt } from "./SkyWarArt";
+
+// Font pixel có đủ dấu tiếng Việt (Press Start 2P chỉ dùng cho tên game, mã phòng, số)
+loadFonts("https://fonts.googleapis.com/css2?family=VT323&display=swap");
 
 const NAME_MAX = 40;
 const NO_KEYBOARD = typeof window !== "undefined" && window.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
 
 const STYLES = `
-.sw-root{--bg:#0b1324;--panel:#111c33;--panel2:#16233f;--line:#25365c;--text:#e8f0ff;--dim:#9fb0cf;--acc:#38bdf8;
-  min-height:100%;background:radial-gradient(1200px 600px at 50% -10%,#1b3260 0%,var(--bg) 60%);color:var(--text);
-  font-family:'Space Mono',ui-monospace,monospace;padding:24px 16px 40px;box-sizing:border-box;}
+.sw-root{--ink:#1a1e2e;--bg:#262c42;--panel:#3a4261;--panel2:#4a5377;--well:#252b40;--text:#fff;--dim:#cdd4e8;--acc:#ffbd20;
+  width:100%;min-height:100%;color:var(--text);padding:24px 16px 40px;box-sizing:border-box;
+  font-family:'VT323',ui-monospace,monospace;font-size:20px;line-height:1.25;
+  background:var(--bg) conic-gradient(#2b324b 25%,transparent 0 50%,#2b324b 0 75%,transparent 0) 0 0/32px 32px;}
 .sw-root *{box-sizing:border-box;}
-.sw-title{font-family:'Orbitron',system-ui,sans-serif;font-weight:900;letter-spacing:.06em;text-align:center;
-  font-size:clamp(28px,5vw,44px);margin:8px 0 4px;color:#fff;text-shadow:0 0 24px rgba(56,189,248,.45);}
-.sw-sub{text-align:center;color:var(--dim);font-size:13px;margin:0 0 24px;}
-.sw-wrap{max-width:860px;margin:0 auto;}
+.sw-root :focus-visible{outline:4px solid #fff;outline-offset:2px;}
+.sw-wrap{max-width:900px;margin:0 auto;}
+
+/* Khung nổi kiểu pixel: viền đậm, mép trên sáng, mép dưới tối, không bo góc */
+.sw-card-box,.sw-slot,.sw-pcard,.sw-chip,.sw-card,.sw-settings,.sw-rules div,.sw-btn,.sw-icon-btn,.sw-code{
+  border:4px solid var(--ink);border-radius:0;background:var(--panel);
+  box-shadow:inset 0 4px 0 rgba(255,255,255,.13),inset 0 -4px 0 rgba(0,0,0,.22);}
+
+/* Đầu trang: ảnh bản đồ thật với đội máy bay */
+.sw-hero{position:relative;height:200px;margin:0 0 20px;border:4px solid var(--ink);overflow:hidden;display:grid;place-items:center;align-content:center;gap:10px;}
+.sw-hero-map{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated;}
+.sw-hero .px-sprite{position:absolute;filter:drop-shadow(10px 14px 0 rgba(20,24,48,.28));}
+.sw-hero-fly{animation:swFly 2.4s steps(4) infinite alternate;}
+.sw-title{position:relative;font-family:'Press Start 2P','VT323',monospace;font-weight:400;text-align:center;line-height:1.2;
+  font-size:clamp(26px,6vw,48px);margin:0;color:#fff;
+  text-shadow:4px 0 0 var(--ink),-4px 0 0 var(--ink),0 4px 0 var(--ink),0 -4px 0 var(--ink),4px 4px 0 var(--ink),-4px 4px 0 var(--ink),4px -4px 0 var(--ink),-4px -4px 0 var(--ink),0 10px 0 #de4b1e;}
+.sw-sub{text-align:center;color:var(--dim);font-size:20px;margin:0 0 20px;}
+.sw-hero .sw-sub{position:relative;margin:8px 12px 0;padding:2px 12px;background:var(--ink);color:#fff;}
+
 .sw-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;}
-.sw-card-box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;}
-.sw-card-box h2{font-family:'Orbitron',sans-serif;font-size:16px;margin:0 0 14px;color:#fff;}
-.sw-label{display:block;font-size:12px;color:var(--dim);margin:0 0 6px;}
-.sw-input{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
-  background:#0a1222;color:var(--text);font:inherit;font-size:15px;margin-bottom:12px;}
-.sw-input:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px rgba(56,189,248,.3);}
-.sw-input.code{text-transform:uppercase;letter-spacing:.3em;font-weight:700;}
-.sw-btn{min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);
-  color:var(--text);font:inherit;font-weight:700;font-size:14px;cursor:pointer;transition:background .15s,border-color .15s,transform .1s;}
-.sw-btn:hover:not(:disabled){border-color:var(--acc);}
-.sw-btn:active:not(:disabled){transform:translateY(1px);}
+.sw-card-box{padding:20px;display:flex;flex-direction:column;align-items:stretch;}
+.sw-card-box .sw-btn{margin-top:auto;}
+.sw-card-box h2{font-size:28px;font-weight:400;line-height:1;margin:0 0 14px;color:var(--acc);}
+.sw-label{display:block;font-size:19px;color:var(--dim);margin:0 0 6px;}
+.sw-input,.sw-field-num{border:4px solid var(--ink);border-radius:0;background:var(--well);color:var(--text);font:inherit;}
+.sw-input{width:100%;min-height:48px;padding:6px 12px;font-size:22px;margin-bottom:14px;}
+.sw-input::placeholder{color:#97a1bf;}
+.sw-input:focus,.sw-field-num:focus{border-color:var(--acc);outline:none;}
+.sw-input.code{text-transform:uppercase;letter-spacing:.3em;}
+
+.sw-btn{min-height:48px;padding:8px 18px;background:var(--panel2);color:var(--text);font:inherit;font-size:22px;line-height:1.1;cursor:pointer;}
+.sw-btn:hover:not(:disabled){background:#5d6892;}
+.sw-btn:active:not(:disabled),.sw-icon-btn:active,.sw-code:active{transform:translateY(4px);box-shadow:inset 0 4px 0 rgba(0,0,0,.25);}
 .sw-btn:disabled{opacity:.5;cursor:not-allowed;}
-.sw-btn-primary{background:var(--acc);border-color:var(--acc);color:#04121f;}
-.sw-btn-primary:hover:not(:disabled){background:#7dd3fc;}
-.sw-btn-ghost{background:transparent;}
+.sw-btn-primary{background:var(--acc);color:var(--ink);box-shadow:inset 0 4px 0 #ffe39a,inset 0 -4px 0 #d08f00;}
+.sw-btn-primary:hover:not(:disabled){background:#ffce52;}
+.sw-btn-ghost{background:transparent;box-shadow:none;}
 .sw-btn-block{width:100%;}
-.sw-error{margin:16px auto 0;max-width:860px;padding:10px 14px;border-radius:10px;background:rgba(239,71,111,.12);
-  border:1px solid rgba(239,71,111,.5);color:#ffb3c4;font-size:13px;}
-.sw-note{margin:16px auto 0;max-width:860px;padding:10px 14px;border-radius:10px;background:rgba(255,190,11,.1);
-  border:1px solid rgba(255,190,11,.4);color:#ffe08a;font-size:13px;}
-.sw-rules{margin-top:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;font-size:13px;color:var(--dim);}
-.sw-rules div{background:rgba(17,28,51,.6);border:1px solid var(--line);border-radius:10px;padding:10px 12px;}
-.sw-rules b{color:var(--text);}
-kbd{display:inline-block;min-width:22px;padding:1px 6px;margin:0 1px;border-radius:5px;border:1px solid #3a4f7d;
-  border-bottom-width:2px;background:#16233f;color:#fff;font:700 11px 'Space Mono',monospace;text-align:center;}
+.sw-btn-sm{min-height:44px;padding:4px 12px;font-size:20px;}
+.sw-error,.sw-note{margin:16px auto 0;max-width:900px;padding:10px 14px;border:4px solid var(--ink);font-size:20px;}
+.sw-error{background:#a5321a;color:#fff;}
+.sw-note{background:#ffe39a;color:var(--ink);}
+
+.sw-rules{margin-top:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;font-size:19px;color:var(--dim);}
+.sw-rules div{padding:12px 14px;background:#30374f;}
+.sw-rules b{color:var(--acc);font-weight:400;font-size:22px;}
+.sw-rules ul{list-style:none;margin:4px 0 0;padding:0;}
+.sw-rules li{display:flex;align-items:center;gap:8px;}
+.sw-root kbd{display:inline-block;min-width:26px;padding:0 6px 2px;margin:0 1px;border:3px solid var(--ink);border-radius:0;
+  background:#e8ebf5;color:var(--ink);font:400 18px/1.1 'VT323',monospace;text-align:center;box-shadow:inset 0 -3px 0 #afb3c5;}
 
 /* Phòng chờ */
 .sw-roomhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;}
-.sw-code{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 14px;border-radius:10px;
-  border:1px dashed var(--acc);background:rgba(56,189,248,.08);color:var(--text);font:inherit;cursor:pointer;}
-.sw-code strong{font-family:'Orbitron',sans-serif;font-size:20px;letter-spacing:.2em;color:#fff;}
-.sw-code span{font-size:12px;color:var(--dim);}
-.sw-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;list-style:none;padding:0;margin:0;}
-.sw-slot{display:flex;align-items:center;gap:12px;padding:14px;border-radius:12px;background:var(--panel);
-  border:1px solid var(--line);border-left:4px solid var(--pc);min-height:72px;}
-.sw-slot.empty{opacity:.55;border-left-style:dashed;}
-.sw-slot-av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--pc);
-  color:#04121f;font-weight:900;flex:none;}
-.sw-slot-name{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sw-slot-meta{font-size:11px;color:var(--dim);}
-.sw-badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;font-size:10px;background:rgba(56,189,248,.18);color:#bae6fd;vertical-align:middle;}
-.sw-roomactions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center;}
-.sw-wait{font-size:13px;color:var(--dim);}
+.sw-code{display:flex;align-items:center;gap:14px;min-height:52px;padding:8px 16px;color:var(--text);font:inherit;cursor:pointer;}
+.sw-code strong{font-family:'Press Start 2P',monospace;font-weight:400;font-size:20px;letter-spacing:.1em;color:var(--acc);}
+.sw-code span{color:var(--dim);}
+.sw-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;list-style:none;padding:0;margin:0;}
+.sw-slot{display:flex;align-items:center;gap:12px;padding:12px;min-height:88px;border-bottom-color:var(--pc);border-bottom-width:8px;}
+.sw-slot.empty{background:var(--well);box-shadow:none;}
+.sw-slot.empty{justify-content:center;border-bottom-color:var(--ink);color:var(--dim);}
+/* Chế độ chơi + hai cột phe */
+.sw-modes{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px;}
+.sw-modes [role=radiogroup]{display:flex;}
+.sw-modes [role=radio]{box-shadow:none;background:var(--well);}
+.sw-modes [role=radio] + [role=radio]{margin-left:-4px;}
+.sw-modes [role=radio][aria-checked=true]{background:var(--acc);color:var(--ink);opacity:1;}
+.sw-teamcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;}
+.sw-teamcol{border:4px solid var(--ink);border-top:12px solid var(--tc);background:#30374f;padding:12px;}
+.sw-teamcol-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;margin-bottom:10px;}
+.sw-teamcol-head h2{font-size:26px;font-weight:400;line-height:1;margin:0;}
+.sw-teamcol-head small{font-size:19px;color:var(--dim);margin-left:8px;}
+/* Chọn máy bay */
+.sw-planes{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;}
+.sw-plane{display:grid;place-items:center;min-height:68px;padding:0;overflow:hidden;border:4px solid var(--ink);border-bottom:8px solid var(--pc);background:var(--well);cursor:pointer;}
+.sw-planes.team{grid-template-columns:repeat(3,minmax(0,120px));}
+.sw-colors{display:flex;gap:6px;margin-bottom:12px;}
+.sw-color{width:48px;height:44px;border:4px solid var(--ink);background:var(--pc);cursor:pointer;position:relative;}
+.sw-color.on{box-shadow:0 0 0 4px #fff;z-index:1;}
+.sw-color:disabled{cursor:not-allowed;}
+.sw-color.taken,.sw-color:disabled:not(.on){opacity:.35;}
+.sw-color.taken::after{content:"";position:absolute;inset:0;background:linear-gradient(to top right,transparent 44%,var(--ink) 44% 56%,transparent 56%);}
+.sw-plane:hover:not(:disabled){background:var(--panel2);}
+.sw-plane.on{background:var(--panel2);box-shadow:0 0 0 4px var(--acc);position:relative;}
+.sw-plane:disabled{cursor:not-allowed;}
+.sw-plane:disabled .px-sprite{opacity:.5;filter:grayscale(1);}
+@media (max-width:820px){.sw-planes:not(.team){grid-template-columns:repeat(6,1fr);}}
+.sw-check{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 10px;margin-bottom:10px;background:#30374f;border:3px solid transparent;cursor:pointer;}
+.sw-check.mod{border-color:var(--acc);}
+.sw-check input{width:26px;height:26px;margin:0;flex:none;accent-color:var(--acc);}
+.sw-check small{display:block;font-size:18px;color:var(--dim);}
+.sw-slot-name{font-size:22px;line-height:1.1;overflow-wrap:anywhere;}
+.sw-slot-meta{font-size:18px;color:var(--dim);}
+.sw-badge{display:inline-block;margin-left:6px;padding:0 6px;font-size:17px;background:var(--acc);color:var(--ink);}
+.sw-roomactions{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px;align-items:center;}
+.sw-wait{color:var(--dim);}
 
 /* Màn chơi */
-.sw-game{max-width:1280px;margin:0 auto;}
+/* thu nhỏ theo chiều cao cửa sổ để luôn thấy trọn chiến trường (trừ thanh trên + bảng điểm) */
+.sw-game{max-width:clamp(640px,calc((100dvh - 190px) * 16 / 9),1280px);margin:0 auto;}
+.sw-game.teams{max-width:clamp(640px,calc((100dvh - 220px) * 16 / 9),1280px);}
+.sw-team{flex:1 1 300px;min-width:0;border:4px solid var(--ink);border-top:8px solid var(--tc);background:#30374f;padding:4px 8px 8px;}
+.sw-team-head{display:flex;align-items:center;gap:4px;margin-bottom:4px;}
+.sw-team-head .sw-pips{margin-left:auto;}
+.sw-team-cards{display:flex;flex-wrap:wrap;gap:6px;}
+.sw-team .sw-pcard{flex:1 1 130px;min-width:0;padding:4px 8px;}
+.sw-team-label{color:#fff;background:var(--ink);border-left:12px solid var(--tc);padding:0 14px;font-size:clamp(18px,2.2vw,26px);}
 .sw-scorebar{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-bottom:10px;}
-.sw-pcard{flex:1 1 170px;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;
-  background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--pc);transition:opacity .2s;}
-.sw-pcard.me{box-shadow:0 0 0 1px var(--pc) inset;}
-.sw-pcard.dead{opacity:.45;}
-.sw-av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--pc);color:#04121f;font-weight:900;flex:none;}
+.sw-pcard{flex:1 1 190px;display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom-color:var(--pc);}
+.sw-pcard.me{background:var(--panel2);}
+.sw-pcard.dead{opacity:.5;}
+.sw-av{width:40px;height:40px;border-radius:0;border:3px solid var(--ink);display:grid;place-items:center;background:var(--pc);color:var(--ink);font-size:24px;flex:none;}
 .sw-pinfo{flex:1;min-width:0;}
-.sw-pname{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.sw-you,.sw-off{margin-left:6px;font-size:10px;padding:0 5px;border-radius:5px;background:rgba(255,255,255,.12);}
-.sw-off{background:rgba(239,71,111,.25);color:#ffb3c4;}
-.sw-hp{height:6px;border-radius:3px;background:#0a1222;margin:4px 0;overflow:hidden;}
-.sw-hp-fill{height:100%;background:linear-gradient(90deg,#2ec27e,#7ee0ab);transform-origin:left;transition:transform .15s linear;}
-.sw-pips{display:flex;gap:3px;}
-.sw-pips span{width:10px;height:10px;border-radius:2px;border:1px solid var(--pc);}
+.sw-pname{line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sw-you,.sw-off{margin-left:6px;font-size:17px;padding:0 5px;background:var(--ink);}
+.sw-off{background:#a5321a;}
+.sw-hp{height:14px;border:3px solid var(--ink);background:var(--well);margin:3px 0;overflow:hidden;}
+.sw-hp-fill{height:100%;background:linear-gradient(#d6ec7c 40%,#92b115 0);transform-origin:left;transition:transform .15s steps(3);}
+.sw-pips{display:flex;flex-wrap:wrap;gap:3px;}
+.sw-pips span{width:12px;height:12px;border:3px solid var(--ink);background:var(--well);}
 .sw-pips span.on{background:var(--pc);}
-.sw-icon-btn{width:44px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);
-  display:grid;place-items:center;cursor:pointer;}
-.sw-stage{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);aspect-ratio:16/9;background:#5aa9e6;}
+.sw-icon-btn{width:52px;min-height:48px;color:var(--text);display:grid;place-items:center;cursor:pointer;}
+.sw-stage{position:relative;overflow:hidden;border:4px solid var(--ink);aspect-ratio:16/9;background:#8bd3e6;}
 .sw-canvas{display:block;width:100%;height:100%;cursor:none;touch-action:none;}
-.sw-chip{display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-size:13px;}
-.sw-chip strong{font-family:'Orbitron',sans-serif;color:#fff;}
-.sw-effects .sw-ammo{display:flex;align-items:center;gap:7px;padding:4px 12px 4px 9px;font-family:'Orbitron',sans-serif;}
-.sw-ammo-n{font-size:20px;font-weight:900;line-height:1;min-width:2ch;font-variant-numeric:tabular-nums;}
-.sw-ammo-max{font-size:11px;font-weight:700;color:var(--dim);align-self:flex-end;margin-bottom:2px;}
-.sw-bullet-ic{flex:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5));}
-.sw-effects .sw-ammo.low .sw-ammo-n{color:#fde68a;}
-.sw-effects .sw-ammo.empty .sw-ammo-n{color:#ffb3c4;}
-.sw-effects .sw-ammo.empty .sw-bullet-ic{opacity:.4;filter:grayscale(1);}
-.sw-effects .sw-ammo.empty{background:rgba(127,29,29,.85);border-color:#ef476f;}
-.sw-banner.sw-banner-warn{top:10px;padding:3px 12px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;background:rgba(127,29,29,.78);border:1px solid rgba(239,71,111,.7);}
+.sw-chip{display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:22px;}
+.sw-chip strong{color:var(--acc);font-weight:400;font-size:26px;}
 .sw-feed{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:4px;align-items:flex-end;pointer-events:none;}
-.sw-feed-row{background:rgba(8,14,28,.72);padding:4px 10px;border-radius:8px;font-size:12px;color:#fff;animation:swIn .25s ease-out;}
+.sw-feed-row{background:rgba(26,30,46,.85);padding:2px 10px;color:#fff;animation:swIn .2s steps(3);}
 .sw-effects{position:absolute;bottom:10px;left:10px;display:flex;align-items:center;gap:6px;pointer-events:none;}
-.sw-effects span{background:rgba(8,14,28,.75);border:1px solid var(--ic);color:#fff;padding:3px 8px;border-radius:8px;font-size:12px;font-weight:700;}
-.sw-overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(6,12,26,.45);}
-.sw-countdown{background:rgba(6,12,26,.25);pointer-events:none;text-align:center;}
-.sw-round-label{font-family:'Orbitron',sans-serif;font-size:clamp(16px,2.4vw,24px);color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6);}
-.sw-count{font-family:'Orbitron',sans-serif;font-weight:900;font-size:clamp(60px,12vw,140px);color:#fff;
-  text-shadow:0 4px 24px rgba(0,0,0,.5);animation:swPop .9s ease-out;}
-.sw-banner{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:rgba(8,14,28,.8);color:#fff;
-  padding:8px 16px;border-radius:10px;font-size:13px;pointer-events:none;}
-.sw-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px 28px;text-align:center;
-  min-width:min(420px,90%);max-width:92%;box-shadow:0 20px 60px rgba(0,0,0,.5);animation:swIn .3s ease-out;}
-.sw-card-title{font-family:'Orbitron',sans-serif;font-size:clamp(18px,2.6vw,26px);margin:8px 0;color:#fff;}
-.sw-card-sub{color:var(--dim);font-size:13px;margin:0;}
+.sw-effects > span{display:flex;align-items:center;gap:6px;background:rgba(26,30,46,.88);border:3px solid var(--ic);color:#fff;padding:2px 10px 2px 6px;}
+.sw-effects .sw-ammo{border-color:var(--ink);padding:2px 12px 2px 4px;}
+/* máy bay của mình đang ở ngay dưới HUD → làm mờ HUD */
+.sw-effects.under,.sw-feed.under,.sw-top.under{opacity:.3;}
+.sw-ammo-n{font-size:34px;font-weight:400;line-height:1;min-width:2ch;}
+.sw-ammo-max{font-size:20px;color:var(--dim);align-self:flex-end;margin-bottom:2px;}
+.sw-effects .sw-ammo.low .sw-ammo-n{color:#ffe066;}
+.sw-effects .sw-ammo.empty{background:#8e2a15;border-color:#fc683b;}
+.sw-effects .sw-ammo.empty .sw-bullet-ic{opacity:.45;filter:grayscale(1);}
+.sw-overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(26,30,46,.6);}
+.sw-countdown{background:rgba(26,30,46,.3);pointer-events:none;text-align:center;align-content:center;gap:6px;}
+.sw-round-label,.sw-map-label{color:#fff;background:var(--ink);padding:0 14px;}
+.sw-round-label{font-size:clamp(22px,3vw,34px);}
+.sw-map-label{font-size:clamp(18px,2.2vw,26px);color:var(--acc);}
+.sw-count{font-family:'Press Start 2P',monospace;font-size:clamp(56px,11vw,128px);line-height:1.3;color:#fff;text-shadow:8px 8px 0 var(--ink);animation:swPop .4s steps(4);}
+/* các thông báo giữa mép trên xếp chồng, không đè nhau */
+.sw-top{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;text-align:center;}
+.sw-banner{background:rgba(26,30,46,.88);color:#fff;padding:4px 14px;pointer-events:none;}
+.sw-zone{display:flex;align-items:center;gap:8px;background:rgba(26,30,46,.88);border:3px solid var(--ink);color:#fff;padding:0 10px;white-space:nowrap;}
+.sw-zone b{font-weight:400;font-size:26px;line-height:1.1;min-width:4ch;}
+.sw-zone.warn{border-color:#b06bff;}
+.sw-zone.shrink,.sw-zone.closed{background:#4b2080;border-color:#e9c8ff;}
+.sw-banner.sw-banner-zone{background:#4b2080;border:3px solid #e9c8ff;font-size:clamp(20px,2.2vw,26px);animation:swIn .25s steps(4);}
+.sw-banner.sw-banner-warn{white-space:nowrap;padding:0 12px;background:#8e2a15;border:3px solid #fc683b;}
+.sw-card{padding:24px 28px;text-align:center;min-width:min(420px,90%);max-width:92%;max-height:100%;overflow:auto;animation:swIn .25s steps(4);}
+.sw-card-title{font-size:clamp(26px,3.4vw,38px);font-weight:400;line-height:1.1;margin:8px 0;color:var(--acc);}
+.sw-card-sub{color:var(--dim);margin:0;}
 .sw-standings{list-style:none;padding:0;margin:14px 0;text-align:left;}
-.sw-standings li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;border-left:4px solid var(--pc);background:var(--panel2);margin-bottom:6px;font-size:14px;}
-.sw-rank{font-family:'Orbitron',sans-serif;font-weight:900;width:20px;color:var(--dim);}
+.sw-standings li{display:flex;align-items:center;gap:10px;padding:4px 12px;border:3px solid var(--ink);border-left:12px solid var(--pc);background:var(--panel2);margin-bottom:6px;font-size:22px;}
+.sw-rank{width:20px;color:var(--acc);}
 .sw-st-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sw-st-wins{font-weight:700;}
+.sw-st-name small{display:block;font-size:18px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;}
 .sw-card-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px;}
-.sw-settings{margin-top:20px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;}
+
+/* Chỉ số & bản đồ */
+.sw-settings{margin-top:20px;padding:18px;}
 .sw-settings-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:12px;}
-.sw-settings-head h2{font-family:'Orbitron',sans-serif;font-size:15px;margin:0;color:#fff;}
-.sw-settings-note{font-size:12px;color:var(--dim);flex:1;}
-.sw-btn-sm{min-height:36px;padding:6px 12px;font-size:12px;}
-.sw-settings-sub{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:14px 0 8px;}
-.sw-maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;}
-.sw-map{display:flex;flex-direction:column;align-items:stretch;gap:4px;text-align:left;padding:8px;border-radius:12px;
-  background:rgba(10,18,34,.6);border:2px solid var(--line);color:var(--text);font:inherit;cursor:pointer;transition:border-color .15s,transform .15s;}
-.sw-map:hover:not(.ro){border-color:#5b7bb3;}
-.sw-map.on{border-color:var(--acc);box-shadow:0 0 0 3px rgba(56,189,248,.25);}
+.sw-settings-head h2{font-size:28px;font-weight:400;line-height:1;margin:0;color:var(--acc);}
+.sw-settings-note{color:var(--dim);flex:1;}
+.sw-settings-sub{font-size:22px;font-weight:400;color:#fff;margin:14px 0 8px;}
+.sw-maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;}
+.sw-map{display:flex;flex-direction:column;align-items:stretch;gap:4px;text-align:left;padding:8px;border:4px solid var(--ink);border-radius:0;
+  background:var(--well);color:var(--text);font:inherit;cursor:pointer;}
+.sw-map:hover:not(.ro):not(.on){border-color:#97a1bf;}
+.sw-map.on{border-color:var(--acc);background:var(--panel2);}
 .sw-map.ro{cursor:default;}
-.sw-map:disabled{opacity:.45;}
-.sw-map-art{position:relative;display:grid;place-items:center;height:64px;border-radius:8px;overflow:hidden;}
-.sw-map-q{font-family:'Orbitron',sans-serif;font-weight:900;font-size:28px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6);}
-.sw-map-name{font-weight:700;font-size:13px;}
-.sw-map-desc{font-size:11px;color:var(--dim);line-height:1.45;}
-.sw-map-label{font-family:'Orbitron',sans-serif;font-size:clamp(12px,1.6vw,16px);color:#e0f2fe;text-shadow:0 2px 8px rgba(0,0,0,.7);margin-top:4px;letter-spacing:.06em;}
-.sw-settings-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px 18px;}
-.sw-field{padding:8px 10px;border-radius:10px;background:rgba(10,18,34,.6);border:1px solid transparent;}
-.sw-field.mod{border-color:rgba(56,189,248,.45);}
-.sw-field-label{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--dim);margin-bottom:4px;}
-.sw-field-val{color:#fff;font-weight:700;white-space:nowrap;}
+.sw-map:disabled{opacity:.5;}
+.sw-map-art{position:relative;display:grid;place-items:center;aspect-ratio:16/9;overflow:hidden;}
+.sw-map-art canvas{position:absolute;inset:0;width:100%;height:100%;}
+.sw-map-q{position:relative;font-family:'Press Start 2P',monospace;font-size:32px;color:#fff;text-shadow:4px 4px 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink);}
+.sw-map-name{font-size:22px;line-height:1.1;}
+.sw-map-desc{font-size:18px;color:var(--dim);line-height:1.15;}
+.sw-settings-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;}
+.sw-field{padding:8px 10px;background:#30374f;border:3px solid transparent;}
+.sw-field.mod{border-color:var(--acc);}
+.sw-field-label{display:flex;justify-content:space-between;gap:8px;font-size:19px;color:var(--dim);}
+.sw-field-val{color:#fff;white-space:nowrap;}
 .sw-field-row{display:flex;align-items:center;gap:8px;}
-.sw-field-row input[type=range]{flex:1;min-width:0;accent-color:var(--acc);height:28px;cursor:pointer;}
-.sw-field-row input[type=range]:disabled{cursor:default;opacity:.7;}
-.sw-field-num{width:72px;min-height:34px;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:#0a1222;color:var(--text);font:inherit;font-size:13px;}
-.sw-field-num:disabled{opacity:.7;}
-.sw-help{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:10px;font-size:12px;color:var(--dim);}
-.sw-legend{display:flex;flex-wrap:wrap;gap:10px;margin-left:auto;}
-.sw-legend i{font-style:normal;display:inline-flex;align-items:center;gap:5px;}
-.sw-legend i::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--ic);}
-@keyframes swIn{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
-@keyframes swPop{from{transform:scale(1.5);opacity:0;}30%{opacity:1;}to{transform:scale(1);}}
-@media (prefers-reduced-motion:reduce){.sw-count,.sw-card,.sw-feed-row{animation:none;}.sw-hp-fill{transition:none;}}
-@media (max-width:640px){.sw-legend{margin-left:0;}.sw-root{padding:16px 8px 32px;}}
+.sw-field-row input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:32px;background:transparent;cursor:pointer;}
+.sw-field-row input[type=range]::-webkit-slider-runnable-track{height:10px;background:var(--ink);}
+.sw-field-row input[type=range]::-moz-range-track{height:10px;background:var(--ink);}
+.sw-field-row input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:26px;margin-top:-8px;background:var(--acc);border:3px solid var(--ink);border-radius:0;}
+.sw-field-row input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--acc);border:3px solid var(--ink);border-radius:0;}
+.sw-field-row input:disabled{cursor:default;opacity:.65;}
+.sw-field-num{width:80px;min-height:40px;padding:2px 6px;font-size:20px;}
+
+.sw-help{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:12px;font-size:19px;color:var(--dim);}
+.sw-legend{display:flex;flex-wrap:wrap;gap:6px 14px;}
+.sw-legend i{font-style:normal;display:inline-flex;align-items:center;gap:6px;}
+@keyframes swIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+@keyframes swPop{from{transform:scale(1.6);}to{transform:scale(1);}}
+@keyframes swFly{from{translate:0 0;}to{translate:0 -8px;}}
+@media (prefers-reduced-motion:reduce){.sw-count,.sw-card,.sw-feed-row,.sw-banner-zone,.sw-hero-fly{animation:none;}.sw-hp-fill{transition:none;}}
+@media (max-width:640px){.sw-root{padding:16px 8px 32px;}.sw-hero{height:170px;}}
 `;
 
-function PlaneGlyph({ color }) {
+/** Đầu trang: bản đồ thật làm nền, bốn máy bay của bốn ghế bay phía trên */
+function Hero({ children }) {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M2 12l7-2 4-7h2l-2 7 6-1 2-3h1.5l-1 4 1 4H21l-2-3-6-1 2 7h-2l-4-7-7-2z" fill={color} />
-    </svg>
+    <div className="sw-hero">
+      <MapArt ids={["hills"]} className="sw-hero-map" />
+      <PixelSprite sheet="ship" i={1} scale={2} className="sw-hero-fly" style={{ left: "6%", top: "18%", rotate: "70deg" }} />
+      <PixelSprite sheet="ship" i={2} scale={2} className="sw-hero-fly" style={{ left: "14%", bottom: "8%", rotate: "40deg", animationDelay: "-1.6s" }} />
+      <PixelSprite sheet="ship" i={3} scale={2} className="sw-hero-fly" style={{ right: "14%", top: "8%", rotate: "-130deg", animationDelay: "-.8s" }} />
+      <PixelSprite sheet="ship" i={0} scale={2} className="sw-hero-fly" style={{ right: "6%", bottom: "16%", rotate: "-70deg", animationDelay: "-2s" }} />
+      <h1 className="sw-title">SKY WAR</h1>
+      {children}
+    </div>
   );
 }
 
@@ -176,9 +254,11 @@ function ControlsHelp() {
       <div><b>Bay</b><br /><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hoặc <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></div>
       <div><b>Ngắm 360°</b><br />Rê chuột, mũi máy bay luôn quay theo con trỏ</div>
       <div><b>Bắn</b><br />Chuột trái (giữ để bắn liên tục) hoặc <kbd>Space</kbd></div>
-      <div><b>Đạn có hạn</b><br />Mặc định {DEFAULT_CFG.ammoStart} viên mỗi ván, bắn {DEFAULT_CFG.fireRate} viên/giây. Hết đạn thì nhặt hộp băng đạn màu vàng.</div>
-      <div><b>Luật</b><br />Mỗi ván 1 mạng. Đâm núi, đảo mất {DEFAULT_CFG.terrainDmg} máu; hai máy bay đâm nhau thì nổ, mỗi bên mất {DEFAULT_CFG.collideDmg} máu (bên có khiên chỉ mất khiên). Thắng {DEFAULT_CFG.wins} ván là vô địch. Chủ phòng chỉnh được mọi chỉ số.</div>
-      <div><b>Vật phẩm</b><br />{Object.values(ITEM_TYPES).map(t => t.label).join(" · ")}</div>
+      <div><b>Đạn có hạn</b><br />Mặc định {DEFAULT_CFG.ammoStart} viên mỗi ván, bắn {DEFAULT_CFG.fireRate} viên/giây. Hết đạn thì nhặt hộp băng đạn.</div>
+      <div><b>Luật</b><br />Mỗi ván 1 mạng. Núi cản máy bay và đạn nhưng đâm vào không mất máu. Hai máy bay đâm nhau thì nổ, mỗi bên mất {DEFAULT_CFG.collideDmg} máu (bên có khiên chỉ mất khiên). Thắng {DEFAULT_CFG.wins} ván là vô địch. Chủ phòng chỉnh được mọi chỉ số.</div>
+      <div><b>Chia phe</b><br />Hai phe, mỗi phe một màu, tối đa {TEAM_MAX} người. Hạ hết phe kia là thắng ván. Đạn bay xuyên qua đồng đội, đâm đồng đội chỉ bị đẩy ra. Hai phe lệch người vẫn chơi được.</div>
+      <div><b>Bo thu dần</b><br />Đánh được {DEFAULT_CFG.zoneAfter / 60} phút thì vùng an toàn co về một điểm ngẫu nhiên trong {DEFAULT_CFG.zoneTime} giây. Ở ngoài bo mất {DEFAULT_CFG.zoneDmg} máu mỗi giây, khiên không đỡ được.</div>
+      <div><b>Vật phẩm</b><ul>{Object.entries(ITEM_TYPES).map(([k, t]) => <li key={k}><PixelSprite i={t.tile} scale={1.5} />{t.label}</li>)}</ul></div>
     </div>
   );
 }
@@ -229,7 +309,7 @@ export default function SkyWarApp() {
     const n = fieldName.trim();
     if (!n) { setError("Nhập tên của bạn trước đã."); return; }
     setBusy(true); setError("");
-    try { enterRoom(await createSkyRoom(n, { avatar, cfg: loadSavedCfg() }), "player1"); }
+    try { enterRoom(await createSkyRoom(n, { avatar, ship: loadShipLocal(), cfg: loadSavedCfg() }), "player1"); }
     catch (e) { setError(e?.message || "Không tạo được phòng — thử lại."); }
     finally { setBusy(false); }
   };
@@ -240,7 +320,7 @@ export default function SkyWarApp() {
     if (!n) { setError("Nhập tên của bạn trước đã."); return; }
     if (code.length !== 6) { setError("Mã phòng gồm 6 ký tự."); return; }
     setBusy(true); setError("");
-    try { enterRoom(code, await joinSkyRoom(code, n, { avatar })); }
+    try { enterRoom(code, await joinSkyRoom(code, n, { avatar, ship: loadShipLocal() })); }
     catch (e) { setError(e?.message || "Không vào được phòng — thử lại."); }
     finally { setBusy(false); }
   };
@@ -258,7 +338,7 @@ export default function SkyWarApp() {
 
   /* ════════ Phòng tập (offline, không cần phòng) ════════ */
   if (practice) {
-    const me = { name: fieldName.trim() || "Bạn", avatar, online: true };
+    const me = { name: fieldName.trim() || "Bạn", avatar, online: true, ship: loadShipLocal() };
     return (
       <div className="sw-root">
         <SkyWarGame practice myRole="player1" meta={{ players: { player1: me } }} onLeave={() => setPractice(false)} />
@@ -271,8 +351,9 @@ export default function SkyWarApp() {
     return (
       <div className="sw-root">
         <div className="sw-wrap">
-          <h1 className="sw-title">SKY WAR</h1>
-          <p className="sw-sub">Không chiến 2–{MAX_PLAYERS} người · mỗi ván 1 mạng · chủ phòng tuỳ chỉnh luật</p>
+          <Hero>
+            <p className="sw-sub">Không chiến 2–{MAX_PLAYERS} người · mỗi ván 1 mạng · chủ phòng tuỳ chỉnh luật</p>
+          </Hero>
           <div className="sw-cards">
             <section className="sw-card-box" aria-labelledby="sw-create-h">
               <h2 id="sw-create-h">Tạo phòng</h2>
@@ -297,7 +378,7 @@ export default function SkyWarApp() {
             </section>
             <section className="sw-card-box" aria-labelledby="sw-practice-h">
               <h2 id="sw-practice-h">Phòng tập</h2>
-              <p className="sw-label" style={{ lineHeight: 1.6, marginBottom: 12 }}>
+              <p className="sw-label" style={{ marginBottom: 14 }}>
                 Chơi một mình, bắn tự do vào các mục tiêu bay để làm quen điều khiển và vật phẩm. Không cần mã phòng.
               </p>
               <button className="sw-btn sw-btn-block" onClick={() => { setError(""); setPractice(true); }}>
@@ -344,12 +425,39 @@ export default function SkyWarApp() {
   const online = onlineRoles(players);
   const host = online[0];
   const isHost = host === myRole;
-  const canStart = online.length >= 2;
+  const problem = startProblem(players, meta.cfg);
+  const isTeam = meta.cfg.mode === "team";
+  const ships = assignShips(players, meta.cfg);
+  const changeCfg = (key, value) => {
+    setCfgField(roomId, key, value);
+    saveCfgLocal({ ...meta.cfg, [key]: value });
+  };
+  const slotCard = (r, emptyLabel) => {
+    const p = players[r];
+    if (!p) {
+      return (
+        <li key={r} className="sw-slot empty"><div className="sw-slot-name">{emptyLabel}</div></li>
+      );
+    }
+    return (
+      <li key={r} className="sw-slot" style={{ "--pc": lookOfShip(ships[r]).body }}>
+        <PixelSprite sheet="ship" i={ships[r]} scale={2} />
+        <div style={{ minWidth: 0 }}>
+          <div className="sw-slot-name">
+            {p.name}
+            {r === myRole && <span className="sw-badge">bạn</span>}
+            {r === host && <span className="sw-badge">chủ phòng</span>}
+          </div>
+          <div className="sw-slot-meta">{shipName(ships[r])}{p.online === false ? " · mất kết nối" : ""}</div>
+        </div>
+      </li>
+    );
+  };
 
   return (
     <div className="sw-root">
       <div className="sw-wrap">
-        <h1 className="sw-title">SKY WAR</h1>
+        <Hero />
         <div className="sw-roomhead">
           <button className="sw-code" onClick={handleCopy} aria-label={`Mã phòng ${roomId.split("").join(" ")}. Bấm để sao chép link mời`}>
             <strong>{roomId}</strong>
@@ -358,53 +466,95 @@ export default function SkyWarApp() {
           <span className="sw-wait">{online.length}/{MAX_PLAYERS} phi công</span>
         </div>
 
-        <ul className="sw-slots" aria-label="Các ghế trong phòng">
-          {SLOTS.map((r, i) => {
-            const p = players[r];
-            const style = { "--pc": COLORS[r].body };
-            if (!p) {
+        <div className="sw-modes">
+          <div role="radiogroup" aria-label="Chế độ chơi">
+            {[["solo", "Đấu đơn"], ["team", "Chia phe"]].map(([id, label]) => (
+              <button key={id} type="button" role="radio" className="sw-btn" aria-checked={meta.cfg.mode === id}
+                tabIndex={meta.cfg.mode === id ? 0 : -1} disabled={!isHost}
+                onClick={() => changeCfg("mode", id)}
+                onKeyDown={e => {
+                  if (!e.key.startsWith("Arrow")) return;
+                  e.preventDefault();
+                  changeCfg("mode", id === "solo" ? "team" : "solo");
+                  (e.currentTarget.nextElementSibling ?? e.currentTarget.previousElementSibling)?.focus();
+                }}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {isTeam && isHost && <button className="sw-btn" disabled={online.length < 2} onClick={() => randomTeams(roomId)}>Chia ngẫu nhiên</button>}
+          <span className="sw-wait">{isTeam ? "Mỗi phe chọn một màu, đồng đội mỗi người một kiểu máy bay." : "Mỗi người tự chiến đấu, còn lại cuối cùng là thắng."}</span>
+        </div>
+
+        {isTeam ? (
+          <div className="sw-teamcols">
+            {TEAM_IDS.map(id => {
+              const members = SLOTS.filter(r => players[r] && teamOf(players, r) === id);
+              const info = teamInfo(meta.cfg, id);
+              const rival = teamInfo(meta.cfg, TEAM_IDS.find(x => x !== id));
+              const mineTeam = teamOf(players, myRole) === id;
+              const canColor = mineTeam || (isHost && !members.length);
+              const pickColor = c => setTeamColor(roomId, id, c);
               return (
-                <li key={r} className="sw-slot empty" style={style}>
-                  <div className="sw-slot-av" aria-hidden="true"><PlaneGlyph color="#04121f" /></div>
-                  <div><div className="sw-slot-name">Ghế {i + 1} trống</div><div className="sw-slot-meta">Máy bay {COLORS[r].label}</div></div>
-                </li>
-              );
-            }
-            return (
-              <li key={r} className="sw-slot" style={style}>
-                <UserAvatar name={p.name} avatar={p.avatar} className="sw-slot-av" />
-                <div style={{ minWidth: 0 }}>
-                  <div className="sw-slot-name">
-                    {p.name}
-                    {r === myRole && <span className="sw-badge">bạn</span>}
-                    {r === host && <span className="sw-badge">chủ phòng</span>}
+                <section key={id} className="sw-teamcol" style={{ "--tc": info.body }} aria-labelledby={`sw-team-${id}`}>
+                  <div className="sw-teamcol-head">
+                    <h2 id={`sw-team-${id}`}>{info.name}<small>{members.length} người</small></h2>
+                    {!mineTeam && (
+                      <button className="sw-btn sw-btn-sm" disabled={members.length >= TEAM_MAX} onClick={() => setTeam(roomId, myRole, id, meta.cfg)}>
+                        {members.length >= TEAM_MAX ? "Phe đã đủ" : "Sang phe này"}
+                      </button>
+                    )}
                   </div>
-                  <div className="sw-slot-meta">Máy bay {COLORS[r].label}{p.online === false ? " · mất kết nối" : ""}</div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="sw-colors" role="radiogroup" aria-label={`Màu của ${info.name}`}>
+                    {COLOR_IDS.map(c => {
+                      const on = info.color === c, taken = rival.color === c, label = colorOf(c).label;
+                      return (
+                        <button key={c} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1}
+                          disabled={taken || (!canColor && !on)} style={{ "--pc": colorOf(c).body }}
+                          className={`sw-color${on ? " on" : ""}${taken ? " taken" : ""}`}
+                          aria-label={taken ? `${label}, phe kia đang dùng` : label} title={taken ? `${label}: phe kia đang dùng` : label}
+                          onClick={() => { if (canColor && !on) pickColor(c); }}
+                          onKeyDown={e => {
+                            if (!canColor || !e.key.startsWith("Arrow")) return;
+                            e.preventDefault();
+                            const free = COLOR_IDS.filter(x => x !== rival.color);
+                            const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+                            const next = free[(free.indexOf(c) + dir + free.length) % free.length];
+                            pickColor(next);
+                            e.currentTarget.parentElement.children[COLOR_IDS.indexOf(next)]?.focus();
+                          }} />
+                      );
+                    })}
+                  </div>
+                  <ul className="sw-slots">
+                    {members.length ? members.map(r => slotCard(r)) : slotCard("none", "Chưa có ai")}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          <ul className="sw-slots" aria-label="Các ghế trong phòng">
+            {SLOTS.map((r, i) => slotCard(r, `Ghế ${i + 1} trống`))}
+          </ul>
+        )}
 
         <div className="sw-roomactions">
           {isHost ? (
-            <button className="sw-btn sw-btn-primary" disabled={!canStart || busy}
+            <button className="sw-btn sw-btn-primary" disabled={!!problem || busy}
               onClick={async () => { setBusy(true); try { await startMatch(roomId, players, meta.cfg); } finally { setBusy(false); } }}>
               Cất cánh!
             </button>
           ) : null}
           <span className="sw-wait" role="status">
-            {!canStart ? "Cần ít nhất 2 người, gửi mã phòng cho bạn bè nhé."
-              : isHost ? "Sẵn sàng, bấm Cất cánh để bắt đầu." : `Chờ ${players[host]?.name ?? "chủ phòng"} bắt đầu…`}
+            {problem ?? (isHost ? "Sẵn sàng, bấm Cất cánh để bắt đầu." : `Chờ ${players[host]?.name ?? "chủ phòng"} bắt đầu…`)}
           </span>
           <button className="sw-btn sw-btn-ghost" style={{ marginLeft: "auto" }} onClick={handleLeave}>Rời phòng</button>
         </div>
+        <PlanePicker players={players} role={myRole} cfg={meta.cfg} onPick={ship => { saveShipLocal(ship); pickShip(roomId, myRole, ship, meta.cfg); }} />
         <SkyWarSettings cfg={meta.cfg}
-          onChange={isHost ? (key, value) => {
-            setCfgField(roomId, key, value);
-            saveCfgLocal({ ...meta.cfg, [key]: value });
-          } : null}
-          onReset={() => { setCfgAll(roomId, DEFAULT_CFG); saveCfgLocal(DEFAULT_CFG); }}
+          onChange={isHost ? changeCfg : null}
+          onReset={() => { const c = resetCfg(meta.cfg); setCfgAll(roomId, c); saveCfgLocal(c); }}
           note={isHost ? "Bạn là chủ phòng: chỉnh tự do trước khi cất cánh." : `Chỉ ${players[host]?.name ?? "chủ phòng"} được chỉnh.`} />
         {NO_KEYBOARD && <div className="sw-note">Sky War cần bàn phím. Hãy chơi trên máy tính.</div>}
         <ControlsHelp />
