@@ -95,11 +95,3 @@ vercel.json         Cấu hình đường dẫn khi chạy trên Vercel
 ```bash
 npx firebase-tools deploy --only database --project <mã-dự-án>
 ```
-
-## Giới hạn đã biết
-
-Luật chơi chạy trên trình duyệt và dữ liệu phòng được chia sẻ cho người đã đăng nhập, kể cả ẩn danh. Người rành kỹ thuật có thể xem dữ liệu ẩn, ví dụ bài trên tay người khác trong Tiến Lên. Trang phù hợp để chơi vui với bạn bè, không phù hợp để thi đấu có thưởng.
-
-## Nguồn hình ảnh
-
-Hình trong Sky War và bài trong Tiến Lên lấy từ [Pixel Shmup](https://kenney.nl/assets/pixel-shmup) và [Playing Cards Pack](https://kenney.nl/assets/playing-cards-pack) của Kenney, giấy phép CC0.
