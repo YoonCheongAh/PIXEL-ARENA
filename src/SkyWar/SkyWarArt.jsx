@@ -54,6 +54,33 @@ export function TrophyIcon() {
   return <BitIcon rows={TROPHY} size={5} colors={{ o: "#2a2f42", y: "#ffbd20", w: "#fff3c4", d: "#e2a106", b: "#b47253" }} />;
 }
 
+// Đầu phi công: mũ da và áo theo màu máy bay (c, d, l), kính, khăn trắng
+const PILOT = [
+  ".................",
+  ".....ooooooo.....",
+  "....occccccco....",
+  "...occlccccddo...",
+  "..occlccccccddo..",
+  "..obbbbbbbbbbbo..",
+  "..oyyyyyoyyyyyo..",
+  "..oywggyoywggyo..",
+  "..oygggyoygggyo..",
+  "..oyyyyyoyyyyyo..",
+  "..ocosssssssoco..",
+  "..ocosssksssoco..",
+  "..ocosskkkssoco..",
+  "..odoosssssoodo..",
+  "...owwwwwwwwwo...",
+  "..oddwwwwwwwddo..",
+  ".odccccwwwccccdo.",
+];
+/** Avatar mặc định trong Sky War. look = màu máy bay { body, dark, light } */
+export function PilotIcon({ look }) {
+  return <BitIcon rows={PILOT} size={2} colors={{
+    o: "#2a2f42", c: look.body, d: look.dark, l: look.light, b: "#7a4a35", y: "#dce1e7", g: "#3f6f9e", w: "#ffffff", s: "#f2c49b", k: "#b47253",
+  }} />;
+}
+
 const SPEAKER = [
   "....#......",
   "...##...#..",

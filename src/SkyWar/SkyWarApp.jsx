@@ -140,6 +140,7 @@ const STYLES = `
 .sw-pcard.me{background:var(--panel2);}
 .sw-pcard.dead{opacity:.5;}
 .sw-av{width:40px;height:40px;border-radius:0;border:3px solid var(--ink);display:grid;place-items:center;background:var(--pc);color:var(--ink);font-size:24px;flex:none;}
+.sw-pilot{background:var(--well);}
 .sw-pinfo{flex:1;min-width:0;}
 .sw-pname{line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .sw-you,.sw-off{margin-left:6px;font-size:17px;padding:0 5px;background:var(--ink);}

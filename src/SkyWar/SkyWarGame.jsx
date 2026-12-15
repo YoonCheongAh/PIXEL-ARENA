@@ -18,7 +18,7 @@ import { makeCrashBook, shieldedAt } from "./skyWarCrash";
 import { zoneAt, zonePlace, outsideZone } from "./skyWarZone";
 import { loadSprites, spritesReady } from "./skyWarSprites";
 import PixelSprite from "./PixelSprite";
-import { TrophyIcon, SpeakerIcon } from "./SkyWarArt";
+import { TrophyIcon, SpeakerIcon, PilotIcon } from "./SkyWarArt";
 import { DEFAULT_CFG, normCfg, resetCfg, ammoCap, loadSavedCfg, saveCfgLocal, saveShipLocal } from "./skyWarConfig";
 import SkyWarSettings from "./SkyWarSettings";
 import PlanePicker from "./PlanePicker";
@@ -28,6 +28,7 @@ import {
 } from "./skyWarService";
 import { sfx, isMuted, setMuted } from "./skyWarSound";
 
+const NO_AVATAR = "/none.png"; // ảnh mặc định của web (AuthContext) → thay bằng đầu phi công
 const SEND_HZ = 15;
 const RESPAWN_MS = 1500;
 const TARGET_RESPAWN_MS = 2500;
@@ -760,12 +761,16 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
     const dead = sky?.alive?.[r] === false || hud.alive[r] === false;
     const offline = players?.[r]?.online === false;
     const wins = sky?.wins?.[r] ?? 0;
+    const look = lookIn(sky, players, r);
+    const avatar = players?.[r]?.avatar;
+    const photo = avatar === NO_AVATAR ? "" : avatar;
     const showWins = !practice && !teams; // chia phe thì ván thắng ghi ở đầu cột của phe
     return (
       <div key={r} role="listitem" className={`sw-pcard${dead ? " dead" : ""}${r === myRole ? " me" : ""}`}
-        style={{ "--pc": lookIn(sky, players, r).body }}
+        style={{ "--pc": look.body }}
         aria-label={`${nameOf(r)}${r === myRole ? " (bạn)" : ""}: ${dead ? "đã bị hạ" : `${hp} máu`}${showWins ? `, thắng ${wins}/${winsNeed} ván` : ""}${offline ? ", mất kết nối" : ""}`}>
-        <UserAvatar name={nameOf(r)} avatar={players?.[r]?.avatar} className="sw-av" />
+        {photo ? <UserAvatar name={nameOf(r)} avatar={photo} className="sw-av" />
+          : <span className="sw-av sw-pilot"><PilotIcon look={look} /></span>}
         <div className="sw-pinfo" aria-hidden="true">
           <div className="sw-pname">{nameOf(r)}{r === myRole && <span className="sw-you">bạn</span>}{offline && <span className="sw-off">offline</span>}</div>
           <div className="sw-hp"><div className="sw-hp-fill" style={{ transform: `scaleX(${dead ? 0 : Math.min(1, hp / cfg.hp)})` }} /></div>
