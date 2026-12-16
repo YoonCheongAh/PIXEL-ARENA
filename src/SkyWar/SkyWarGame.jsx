@@ -440,8 +440,6 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         const d = s.disp[key] ?? s.targets.find(x => `t${x.id}` === key);
         return d?.alive && !vanished(d) ? d : null;
       };
-      // bắn là lộ diện ngay
-      const reveal = () => { if (stealthed()) { me.stealthUntil = 0; me.st = false; sendAcc = 1; } };
 
       /* ── Máy bay của mình ── */
       const mouse = mouseRef.current;
@@ -496,7 +494,6 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           if (me.ammo <= 0 && !unlimited) {
             if (now - s.emptyAt > 300) { s.emptyAt = now; sfx.empty(); }
           } else {
-            reveal();
             const angles = now < me.tripleUntil ? [me.a - TRIPLE_SPREAD, me.a, me.a + TRIPLE_SPREAD] : [me.a];
             for (const ang of angles) {
               const b = { px: me.x, py: me.y, x: me.x + Math.cos(ang) * MUZZLE, y: me.y + Math.sin(ang) * MUZZLE, a: ang, v: cfg.bulletSpeed, r: myRole, life: BULLET_LIFE };
@@ -514,7 +511,6 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         // tên lửa: nhặt được thì có cfg.missileTime giây để phóng bằng chuột phải hoặc E
         if (mouse.fire2 || k.KeyE) {
           if (now < me.missileUntil) {
-            reveal();
             me.missileUntil = 0;
             const tg = pickLock(me, lockable());
             const b = { px: me.x, py: me.y, x: me.x + Math.cos(me.a) * MUZZLE, y: me.y + Math.sin(me.a) * MUZZLE, a: me.a, v: MISSILE_SPEED, r: myRole, life: missileLife, m: 1, tg, id: `${myRole}-${now}` };
@@ -1139,7 +1135,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           {Object.entries(ITEM_TYPES).filter(([k]) => k !== "ammo" || cfg.ammoStart > 0).map(([k, v]) => (
             <i key={k}>
               <ItemIcon type={k} />
-              {k === "ammo" ? `Băng đạn +${myCfg.ammoPick}` : k === "stealth" ? `Tàng hình ${cfg.stealthTime}s, bắn là lộ` : k === "missile" ? `Tên lửa đuổi −${cfg.missileDmg} máu, phóng trong ${cfg.missileTime}s, đuổi ${cfg.missileLife}s` : k === "heal" ? `Hồi máu +${cfg.healAmt}` : k === "shield" ? `Khiên ${cfg.shieldTime}s · đỡ ${cfg.shieldHp} sát thương đạn` : v.label}
+              {k === "ammo" ? `Băng đạn +${myCfg.ammoPick}` : k === "stealth" ? `Tàng hình ${cfg.stealthTime}s, bắn không lộ` : k === "missile" ? `Tên lửa đuổi −${cfg.missileDmg} máu, phóng trong ${cfg.missileTime}s, đuổi ${cfg.missileLife}s` : k === "heal" ? `Hồi máu +${cfg.healAmt}` : k === "shield" ? `Khiên ${cfg.shieldTime}s · đỡ ${cfg.shieldHp} sát thương đạn` : v.label}
             </i>
           ))}
         </span>
