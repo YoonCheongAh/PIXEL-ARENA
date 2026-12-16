@@ -5,8 +5,10 @@
    Bản đồ nằm ở skyWarMaps.js, sprite ở skyWarSprites.js.
 ───────────────────────────────────────────── */
 import { getMap } from "./skyWarMaps";
-import { fract, hash, paintPeaks } from "./skyWarPeaks";
-import { PX, SHIP_FIT, makeCanvas, cached, sprite, silhouette, recolorTiles, fromRows } from "./skyWarSprites";
+import { hash, paintPeaks } from "./skyWarPeaks";
+import { PX, SHIP_FIT, makeCanvas, cached, sprite, silhouette, fromRows } from "./skyWarSprites";
+import { paintTerrain } from "./skyWarTerrain";
+import { drawScene } from "./skyWarAmbient";
 
 export const W = 1280;
 export const H = 720;
@@ -50,6 +52,9 @@ function bulletBlocked(map, x, y) {
   if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return true;
   return terrainHit(map, x, y, 0) !== null;
 }
+
+/** Tên lửa nên tránh chỗ này: sát núi hoặc ngoài khung */
+export const missileAvoids = (map, x, y) => x < 0 || x > W || y < 0 || y > H || terrainHit(map, x, y, 16) !== null;
 
 /** Điểm đầu tiên trên đường đạn bị núi/mép chặn, hoặc null */
 export function pathBlocked(map, x0, y0, x1, y1) {
@@ -233,88 +238,19 @@ export function activeItems(sky, now) {
    NỀN TĨNH: vẽ 1 lần mỗi bản đồ ở cỡ 640×360, mỗi khung phóng 2 lần
 ───────────────────────────────────────────── */
 const LW = W / PX, LH = H / PX;
-const TILE = 16, COLS = 40, ROWS = 24;
-const OFF_Y = (LH - ROWS * TILE) / 2; // lưới cao hơn màn hình một chút → căn giữa
-
-// Ô gạch theo vị trí: viền 8 mảnh + 4 góc trong + ô giữa và đồ trang trí
-const SETS = {
-  G: { nw: 37, n: 38, ne: 39, w: 49, e: 51, sw: 61, s: 62, se: 63, iSE: 40, iSW: 41, iNE: 52, iNW: 53, mid: [50, 110], trees: [48, 48, 60, 36], dense: 0.42, extra: [72, 84, 96, 111] },
-  D: { nw: 43, n: 44, ne: 45, w: 55, e: 57, sw: 67, s: 68, se: 69, iSE: 46, iSW: 47, iNE: 58, iNW: 59, mid: [56, 116], trees: [54, 54, 66], dense: 0.26, extra: [78, 90, 102, 117, 115] },
-};
-const WATER = 42;
-
-function edgeTile(at, c, r, set) {
-  const me = at(c, r);
-  const same = (dc, dr) => at(c + dc, r + dr) === me;
-  const n = same(0, -1), s = same(0, 1), w = same(-1, 0), e = same(1, 0);
-  if (!n) return !w ? set.nw : !e ? set.ne : set.n;
-  if (!s) return !w ? set.sw : !e ? set.se : set.s;
-  if (!w) return set.w;
-  if (!e) return set.e;
-  if (!same(1, 1)) return set.iSE;
-  if (!same(-1, 1)) return set.iSW;
-  if (!same(1, -1)) return set.iNE;
-  if (!same(-1, -1)) return set.iNW;
-  return null; // ô nằm hẳn bên trong
-}
-
-/** Vẽ đất, nước, cây cối. Trả về các ô nước để vẽ ánh nước sau này. */
-function paintTiles(g, map) {
-  const sheet = recolorTiles(map.theme.swaps);
-  const clamp = (v, m) => Math.max(0, Math.min(m, v));
-  const at = (c, r) => map.land[clamp(r, ROWS - 1) >> 1][clamp(c, COLS - 1) >> 1];
-  const put = (i, c, r) => g.drawImage(sheet, (i % 12) * TILE, Math.floor(i / 12) * TILE, TILE, TILE, c * TILE, OFF_Y + r * TILE, TILE, TILE);
-  const nearPeak = (c, r) => terrainHit(map, (c + 0.5) * TILE * PX, (OFF_Y + (r + 0.5) * TILE) * PX, 26) !== null;
-  const water = [];
-  const seed = map.id.charCodeAt(0);
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const kind = at(c, r);
-      const i = r * COLS + c + seed * 1000;
-      if (kind === ".") {
-        put(WATER, c, r);
-        water.push([c * TILE * PX, (OFF_Y + r * TILE) * PX, i]);
-        continue;
-      }
-      const set = SETS[kind];
-      const edge = edgeTile(at, c, r, set);
-      if (edge !== null) { put(edge, c, r); continue; }
-      put(set.mid[hash(i, 1) > 0.5 ? 1 : 0], c, r);
-      if (nearPeak(c, r)) continue;
-      // cây mọc thành cụm, thỉnh thoảng có lều, cờ, ruộng
-      const forest = hash((r >> 2) * 31 + (c >> 2) + seed, 2) > 0.62;
-      const roll = hash(i, 3);
-      if (roll < (forest ? set.dense : 0.06)) put(set.trees[Math.floor(hash(i, 4) * set.trees.length)], c, r);
-      else if (roll > 0.975) put(set.extra[Math.floor(hash(i, 5) * set.extra.length)], c, r);
-    }
-  }
-  return water;
-}
 
 /** Nền + núi của một bản đồ (canvas 640×360) */
 export function mapLayer(map) {
   return cached(`map-${map.id}`, () => {
     const [canvas, g] = makeCanvas(LW, LH);
-    const water = paintTiles(g, map);
+    const ground = paintTerrain(g, map);
     paintPeaks(g, map, LW, LH, PX);
-    return { canvas, water };
+    return { canvas, ...ground };
   });
 }
 
 export function drawMap(g, map, t, calm) {
-  const { canvas, water } = mapLayer(map);
-  g.drawImage(canvas, 0, 0, W, H);
-  // ánh nước lấp lánh
-  g.fillStyle = map.theme.glint;
-  for (const [x, y, i] of water) {
-    if (hash(i, 11) > 0.3) continue;
-    const k = calm ? 0.2 : fract(t * 0.35 + hash(i, 12));
-    if (k > 0.5) continue;
-    const gx = x + 4 + snap(hash(i, 13) * 14), gy = y + 6 + snap(hash(i, 14) * 18);
-    const w = k < 0.12 || k > 0.38 ? 4 : 8;
-    g.fillRect(gx, gy, w, PX);
-    if (w === 8) g.fillRect(gx + 6, gy + PX * 2, 4, PX);
-  }
+  drawScene(g, map, mapLayer(map), t, calm);
 }
 
 /* ─────────────────────────────────────────────

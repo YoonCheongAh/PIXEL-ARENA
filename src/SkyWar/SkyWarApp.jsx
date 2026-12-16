@@ -299,7 +299,7 @@ function ControlsHelp() {
     <div className="sw-rules">
       <div><b>Bay</b><br /><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hoặc <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></div>
       <div><b>Ngắm 360°</b><br />Rê chuột, mũi máy bay luôn quay theo con trỏ</div>
-      <div><b>Bắn</b><br />Chuột trái (giữ để bắn liên tục) hoặc <kbd>Space</kbd><br />Nhặt tên lửa thì có {DEFAULT_CFG.missileTime} giây để phóng bằng chuột phải hoặc <kbd>E</kbd>. Đang bay mà gặp kẻ khác gần hơn, tên lửa tự đổi mục tiêu. Đuổi {DEFAULT_CFG.missileLife} giây không trúng thì nó biến mất. Cua gấp hoặc nấp sau núi để né.</div>
+      <div><b>Bắn</b><br />Chuột trái (giữ để bắn liên tục) hoặc <kbd>Space</kbd><br />Nhặt tên lửa thì có {DEFAULT_CFG.missileTime} giây để phóng bằng chuột phải hoặc <kbd>E</kbd>. Đang bay mà gặp kẻ khác gần hơn, tên lửa tự đổi mục tiêu. Đuổi {DEFAULT_CFG.missileLife} giây không trúng thì nó biến mất. Tên lửa biết lượn vòng qua núi, cua gấp khi nó tới gần để né.</div>
       <div><b>Đạn có hạn</b><br />Mặc định {DEFAULT_CFG.ammoStart} viên mỗi ván, bắn {DEFAULT_CFG.fireRate} viên/giây. Hết đạn thì nhặt hộp băng đạn.</div>
       <div><b>Luật</b><br />Mỗi ván 1 mạng. Núi cản máy bay và đạn nhưng đâm vào không mất máu. Hai máy bay đâm nhau thì nổ, mỗi bên mất {DEFAULT_CFG.collideDmg} máu (bên có khiên chỉ mất khiên). Thắng {DEFAULT_CFG.wins} ván là vô địch. Chủ phòng chỉnh được mọi chỉ số.</div>
       <div><b>Chia phe</b><br />Hai phe, mỗi phe một màu, tối đa {TEAM_MAX} người. Hạ hết phe kia là thắng ván. Đạn bay xuyên qua đồng đội, đâm đồng đội chỉ bị đẩy ra. Hai phe lệch người vẫn chơi được.</div>

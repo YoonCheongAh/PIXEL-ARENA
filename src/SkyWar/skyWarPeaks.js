@@ -8,14 +8,23 @@
 export const fract = v => v - Math.floor(v);
 export const hash = (i, k) => fract(Math.sin(i * 127.1 + k * 311.7) * 43758.5453);
 
+// nút lưới của noise tính sẵn khi gặp lần đầu: vẽ một bản đồ gọi noise hàng triệu lần
+const KNOTS = new Float64Array(1 << 15).fill(-1);
+function knot(i) {
+  const k = i + 4096;
+  if (k < 0 || k >= KNOTS.length) return hash(i, 9);
+  return KNOTS[k] < 0 ? (KNOTS[k] = hash(i, 9)) : KNOTS[k];
+}
+
 /** Nhiễu mượt 2 chiều, 0..1 */
-function noise(x, y) {
+export function noise(x, y) {
   const xi = Math.floor(x), yi = Math.floor(y);
   const fx = x - xi, fy = y - yi;
   const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const v = (a, b) => hash(a * 57 + b, 9);
-  const a = v(xi, yi) + (v(xi + 1, yi) - v(xi, yi)) * sx;
-  const b = v(xi, yi + 1) + (v(xi + 1, yi + 1) - v(xi, yi + 1)) * sx;
+  const i = xi * 57 + yi;
+  const nw = knot(i), sw = knot(i + 1);
+  const a = nw + (knot(i + 57) - nw) * sx;
+  const b = sw + (knot(i + 58) - sw) * sx;
   return a + (b - a) * sy;
 }
 

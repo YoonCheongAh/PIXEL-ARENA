@@ -6,7 +6,7 @@ import { prefersReducedMotion } from "../shared/gameUi";
 import {
   W, H, MAX_HP, PLANE_R, ACCEL, MAX_SPEED, DRAG, AIM_SPEED, BULLET_LIFE,
   BUMP_COOLDOWN, RAPID_MULT, TRIPLE_SPREAD, ITEM_R, ITEM_TYPES, TARGET_COLORS,
-  pathBlocked, planeGap, planeTouches, planeTerrainHit, activeItems, dropSpot, drawMap, drawZone, drawClouds, drawWeather,
+  pathBlocked, planeGap, planeTouches, planeTerrainHit, activeItems, dropSpot, missileAvoids, drawMap, drawZone, drawClouds, drawWeather,
   drawPlane, drawPlaneLabel, drawShadow, pushTrail, drawTrail, drawBullet, drawMissile, drawLock, drawItem, drawCrosshair, drawParticles,
   burst, explode, muzzleFlash, hitSparks, stepParticles, makeTargets, stepTarget,
 } from "./skyWarEngine";
@@ -434,6 +434,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         ...Object.entries(s.disp).filter(([role, d]) => d.alive && !vanished(d) && !sameTeam(sky, myRole, role)),
         ...s.targets.filter(d => d.alive).map(d => [`t${d.id}`, d]),
       ];
+      const avoid = (x, y) => missileAvoids(map, x, y);
       const targetPos = key => {
         if (key === myRole) return me.alive && !vanished(me) ? me : null;
         const d = s.disp[key] ?? s.targets.find(x => `t${x.id}` === key);
@@ -688,14 +689,14 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           const b = s.bullets.find(x => x.id === shot.id);
           if (!b) continue;
           Object.assign(b, { x: shot.x, y: shot.y, a: shot.a, tg: shot.tg });
-          catchUp(b, targetPos(b.tg), Math.min(age, b.life));
+          catchUp(b, targetPos(b.tg), Math.min(age, b.life), avoid);
           if (b.tg === myRole && me.alive) sfx.locked();
           continue;
         }
         if (shot.m) {
           if (age >= missileLife) continue;
           const b = { x: shot.x, y: shot.y, a: shot.a, v: MISSILE_SPEED, r: shot.r, life: missileLife - age, m: 1, tg: shot.tg, id: shot.id };
-          catchUp(b, targetPos(b.tg), age);
+          catchUp(b, targetPos(b.tg), age, avoid);
           s.bullets.push(b);
           sfx.missile();
           if (b.tg === myRole && me.alive) sfx.locked();
@@ -727,7 +728,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
               net.sendShot({ r: myRole, x: r1(b.x), y: r1(b.y), a: r3(b.a), t: now, rd: round, m: 2, id: b.id, tg: key });
             }
           }
-          steerMissile(b, targetPos(b.tg), dt);
+          steerMissile(b, targetPos(b.tg), dt, avoid);
           b.puff = (b.puff ?? 0) + dt;
           if (b.puff > 0.04) {
             b.puff = 0;

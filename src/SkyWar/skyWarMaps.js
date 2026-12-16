@@ -2,6 +2,7 @@
    Sky War: các bản đồ, nhìn từ trên xuống, toạ độ thế giới 1280×720.
    land:  lưới thô 20×12 (mỗi ô 64px): G = cỏ/tuyết, D = đất, "." = nước.
           Chỉ để vẽ, máy bay bay qua thoải mái.
+   paths, lakes, decor, boats: đường mòn, hồ băng, công trình, thuyền. Cũng chỉ để vẽ.
    peaks: vật cản cao, chặn máy bay và đạn. kind = cách vẽ (skyWarPeaks.js);
           n = độ vuông của vùng va chạm (mặc định 2 = elip).
    Mọi map đối xứng tâm để các vị trí xuất phát công bằng.
@@ -36,8 +37,21 @@ export const MAPS = {
       { cx: 640, cy: 630, ax: 350, ay: 20, f1: 0.42, f2: 0.6, ph: 2 },
       { cx: 475, cy: 360, ax: 20, ay: 70, f1: 0.5, f2: 0.6, ph: 4 },
     ],
+    paths: [
+      { points: [[1290, 70], [1180, 110], [1090, 170], [1010, 250], [880, 262], [770, 290]] },
+      { points: [[-10, 650], [100, 610], [190, 550], [270, 470], [400, 458], [510, 430]] },
+    ],
+    decor: [
+      ["house", 1030, 200], ["house", 1076, 216, "blue"], ["house", 1000, 285], ["mill", 1120, 140], ["field", 1200, 76, "wheat"], ["field", 1212, 136, "green"],
+      ["house", 250, 530], ["house", 204, 514, "blue"], ["house", 280, 452], ["mill", 160, 590], ["field", 60, 586, "soil"], ["field", 70, 670, "wheat"],
+      ["house", 480, 150, "blue"],
+      ["lighthouse", 1040, 472], ["house", 800, 590], ["field", 880, 600, "green"],
+    ],
+    boats: [[600, 130, 46], [650, 566, 26], [110, 300, 50], [1170, 420, 50]],
     theme: {
-      swaps: { dff6f5: "8bd3e6" },
+      biome: "isles",
+      foam: "#ffffff",
+      gulls: true,
       outline: "#434a5f",
       debris: ["#757b9a", "#afb3c5", "#dce1e7"],
       clouds: { color: "#ffffff", shade: "#cfeaf2", alpha: 0.6, count: 6 },
@@ -72,8 +86,19 @@ export const MAPS = {
       { cx: 640, cy: 675, ax: 420, ay: 5, f1: 0.42, f2: 0.6, ph: 2 },
       { cx: 240, cy: 360, ax: 50, ay: 130, f1: 0.5, f2: 0.4, ph: 4 },
     ],
+    paths: [
+      { rail: true, points: [[-60, 440], [300, 430], [470, 470], [640, 486], [750, 540], [790, 670], [960, 690], [1120, 640], [1340, 650]] },
+      { points: [[-10, 70], [280, 44], [560, 60], [860, 50], [980, 130], [1060, 230], [1150, 270]] },
+    ],
+    decor: [
+      ["temple", 1170, 290], ["bones", 250, 130], ["bones", 1030, 590], ["bones", 470, 660],
+      ["tent", 900, 210], ["tent", 950, 226], ["fire", 918, 250], ["barrel", 968, 246],
+      ["house", 90, 396], ["house", 140, 404, "blue"], ["barrel", 170, 406], ["cactus", 60, 400],
+      ["house", 1060, 690], ["barrel", 1090, 690],
+    ],
     theme: {
-      swaps: { dff6f5: "7cc8cf" },
+      biome: "desert",
+      foam: "#d9f3ea",
       outline: "#472a38",
       debris: ["#84474a", "#b86d50", "#f4ac66"],
       clouds: { color: "#fff1dc", shade: "#f2c79d", alpha: 0.5, count: 4 },
@@ -108,12 +133,24 @@ export const MAPS = {
       { cx: 180, cy: 360, ax: 40, ay: 140, f1: 0.5, f2: 0.4, ph: 2 },
       { cx: 1100, cy: 360, ax: 40, ay: 140, f1: 0.42, f2: 0.35, ph: 4 },
     ],
+    paths: [
+      { points: [[840, 70], [870, 130], [960, 150], [1060, 96]] },
+      { points: [[440, 650], [410, 590], [320, 570], [220, 624]] },
+      { points: [[170, 280], [210, 330], [180, 420], [60, 430]] },
+      { points: [[1110, 440], [1070, 390], [1100, 300], [1220, 290]] },
+    ],
+    // mặt hồ đóng băng: [x, y, rx, ry]
+    lakes: [[520, 108, 52, 26], [760, 612, 52, 26], [80, 60, 60, 30], [1200, 660, 60, 30]],
+    decor: [
+      ["cabin", 820, 84], ["cabin", 890, 70], ["cabin", 930, 120], ["fire", 866, 108], ["pine", 780, 80], ["pine", 960, 80],
+      ["cabin", 460, 636], ["cabin", 390, 650], ["cabin", 350, 600], ["fire", 414, 612], ["pine", 500, 640], ["pine", 320, 640],
+      ["igloo", 160, 280], ["igloo", 214, 296], ["fire", 186, 312],
+      ["igloo", 1120, 440], ["igloo", 1066, 424], ["fire", 1094, 408],
+    ],
     theme: {
-      // cỏ → tuyết, cát → băng, nước → biển đêm
-      swaps: {
-        dff6f5: "2d4a7c", ffffff: "7fb2d6", fee481: "a9cbe4", b6d53c: "d3e2f1", a6c42e: "b7cce2", c9e750: "f4faff",
-        "92b115": "5f8f9a", "345551": "2b3f5e",
-      },
+      biome: "polar",
+      foam: "#9cc4e8",
+      aurora: true,
       outline: "#243052",
       debris: ["#6079a8", "#c3daef", "#ffffff"],
       clouds: { color: "#9db4d8", shade: "#6f88b4", alpha: 0.4, count: 4 },

@@ -3,6 +3,10 @@ import { mapLayer } from "./skyWarEngine";
 import { getMap } from "./skyWarMaps";
 import { loadSprites } from "./skyWarSprites";
 
+// dựng một bản đồ mất vài trăm mili giây → làm lần lượt, có nghỉ ở giữa để giao diện không khựng
+let queue = Promise.resolve();
+const inTurn = job => { queue = queue.then(() => new Promise(done => setTimeout(done, 30))).then(job).catch(() => {}); };
+
 /** Ảnh thu nhỏ vẽ từ chính bản đồ. Nhiều id → chia thành các dải dọc. */
 export function MapArt({ ids, className }) {
   const ref = useRef(null);
@@ -15,7 +19,9 @@ export function MapArt({ ids, className }) {
       const g = c.getContext("2d");
       const list = key.split(",");
       const w = c.width / list.length;
-      list.forEach((id, i) => g.drawImage(mapLayer(getMap(id)).canvas, i * w, 0, w, c.height, i * w, 0, w, c.height));
+      list.forEach((id, i) => inTurn(() => {
+        if (!off) g.drawImage(mapLayer(getMap(id)).canvas, i * w, 0, w, c.height, i * w, 0, w, c.height);
+      }));
     }).catch(() => {});
     return () => { off = true; };
   }, [key]);

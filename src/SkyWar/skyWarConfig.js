@@ -11,7 +11,7 @@ const DEFAULT_MAP_CHOICE = "random";
 
 export const CFG_FIELDS = [
   { key: "fireRate",    label: "Tốc độ bắn",              unit: "viên/giây", min: 0.5, max: 10,   step: 0.5, def: 2 },
-  { key: "bulletDmg",   label: "Sát thương mỗi viên đạn", unit: "máu",       min: 1,   max: 200,  step: 1,   def: 12 },
+  { key: "bulletDmg",   label: "Sát thương mỗi viên đạn", unit: "máu",       min: 1,   max: 200,  step: 1,   def: 10 },
   { key: "bulletSpeed", label: "Tốc độ đạn",              unit: "px/giây",   min: 200, max: 1400, step: 20,  def: 640 },
   { key: "collideDmg",  label: "Hai máy bay đâm nhau",    unit: "máu/bên",   min: 0,   max: 500,  step: 5,   def: 35 },
   { key: "hp",          label: "Máu máy bay",             unit: "máu",       min: 10,  max: 500,  step: 10,  def: 100 },
@@ -74,15 +74,20 @@ export const isStatChanged = cfg => Object.keys(DEFAULT_CFG).some(k => !["mode",
 /** Sức chứa đạn tối đa: ít nhất 80, hoặc gấp đôi số đạn đầu ván */
 export const ammoCap = cfg => Math.max(80, cfg.ammoStart * 2);
 
-const LS_KEY = "skywar_cfg2";
+const LS_KEY = "skywar_cfg3";
 // Bộ số lưu từ bản trước: chỉ giữ những số người chơi đã tự chỉnh, còn lại lấy mặc định mới
-const OLD_KEY = "skywar_cfg";
-const OLD_DEF = { fireRate: 1, bulletDmg: 10, collideDmg: 50, ammoStart: 40 };
+const OLD = [
+  ["skywar_cfg2", { bulletDmg: 12 }],
+  ["skywar_cfg", { fireRate: 1, bulletDmg: 10, collideDmg: 50, ammoStart: 40 }],
+];
 function migrateOld() {
-  const old = JSON.parse(localStorage.getItem(OLD_KEY) || "null");
-  if (!old) return null;
-  for (const k of Object.keys(OLD_DEF)) if (old[k] === OLD_DEF[k]) delete old[k];
-  return old;
+  for (const [key, defs] of OLD) {
+    const old = JSON.parse(localStorage.getItem(key) || "null");
+    if (!old) continue;
+    for (const k of Object.keys(defs)) if (old[k] === defs[k]) delete old[k];
+    return old;
+  }
+  return null;
 }
 export function loadSavedCfg() {
   try { return normCfg(JSON.parse(localStorage.getItem(LS_KEY) || "null") ?? migrateOld()); } catch { return { ...DEFAULT_CFG }; }
