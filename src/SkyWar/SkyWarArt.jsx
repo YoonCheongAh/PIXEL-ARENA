@@ -23,7 +23,7 @@ export function MapArt({ ids, className }) {
 }
 
 /** Icon vẽ bằng lưới ký tự, mỗi ký tự là một ô vuông */
-function BitIcon({ rows, colors, size }) {
+export function BitIcon({ rows, colors, size }) {
   return (
     <svg width={rows[0].length * size} height={rows.length * size} viewBox={`0 0 ${rows[0].length} ${rows.length}`}
       shapeRendering="crispEdges" aria-hidden="true">
@@ -79,6 +79,25 @@ export function PilotIcon({ look }) {
   return <BitIcon rows={PILOT} size={2} colors={{
     o: "#2a2f42", c: look.body, d: look.dark, l: look.light, b: "#7a4a35", y: "#dce1e7", g: "#3f6f9e", w: "#ffffff", s: "#f2c49b", k: "#b47253",
   }} />;
+}
+
+const CROWN = [
+  "o...ooo...o",
+  "yo.oyyyo.oy",
+  "yyoywyyyoyy",
+  "yywyyyyyyyy",
+  "yyyyryyryyy",
+  "ddddddddddd",
+];
+/** Dấu chủ phòng */
+export function CrownIcon() {
+  return <BitIcon rows={CROWN} size={2} colors={{ y: "#ffbd20", w: "#fff3c4", d: "#e2a106", r: "#de4b1e" }} />;
+}
+
+const YOU = ["y......", "yyy....", "yyyyy..", "yyyyyyy", "yyyyy..", "yyy....", "y......"];
+/** Dấu "đây là bạn" */
+export function YouIcon() {
+  return <BitIcon rows={YOU} size={2} colors={{ y: "#ffbd20" }} />;
 }
 
 const SPEAKER = [

@@ -134,16 +134,53 @@ export function planeTerrainHit(map, p) {
    VẬT PHẨM: lịch xuất hiện suy ra từ seed của ván → mọi máy thấy giống nhau,
    chỉ việc "nhặt" mới cần ghi lên server (transaction).
 ───────────────────────────────────────────── */
-// tile = số thứ tự trong bộ ô 16px
+// tile = số thứ tự trong bộ ô 16px; rows = hình 16×16 tự vẽ
+const MISSILE_COLORS = { o: INK, r: "#fc683b", w: "#ffffff", g: "#afb3c5", y: "#ffbd20" };
 export const ITEM_TYPES = {
   ammo:   { color: "#ffbd20", tile: 12, label: "Băng đạn +25" },
   heal:   { color: "#fc683b", tile: 24, label: "Hồi máu +35" },
   rapid:  { color: "#ffe066", tile: 13, label: "Bắn nhanh 8s" },
   triple: { color: "#c58bff", tile: 15, label: "Đạn chùm 8s" },
   shield: { color: "#2cc5f6", tile: 26, label: "Khiên 10s · đỡ 30 sát thương đạn" },
+  missile: { color: "#ff7aa8", label: "Tên lửa đuổi · chuột phải", colors: MISSILE_COLORS, rows: [
+    "................",
+    ".......oo.......",
+    "......orro......",
+    ".....orrrro.....",
+    ".....orrrro.....",
+    ".....owwwgo.....",
+    ".....owwwgo.....",
+    ".....owwwgo.....",
+    ".....owwwgo.....",
+    "....oowwwgoo....",
+    "...orowwwgoro...",
+    "...orowwwgoro...",
+    "...oroooooroo...",
+    "....o.oyyo.o....",
+    ".......yy.......",
+    "................",
+  ] },
+  stealth: { color: "#b9c2ff", label: "Tàng hình 5s", colors: { o: INK, w: "#e6e9ff", d: "#9aa5ea", k: INK }, rows: [
+    "................",
+    ".....oooooo.....",
+    "....owwwwwwo....",
+    "...owwwwwwwdo...",
+    "...owkkwkkwdo...",
+    "...owkkwkkwdo...",
+    "...owwwwwwwdo...",
+    "...owwwwwwwdo...",
+    "...owwwwwwwdo...",
+    "...owwwwwwwdo...",
+    "...owwwwwwddo...",
+    "...owwdwwdwdo...",
+    "...owo.oo.odo...",
+    "...oo......oo...",
+    "................",
+    "................",
+  ] },
 };
-// Băng đạn ra nhiều gấp đôi — đạn có hạn nên phải có nguồn bổ sung đều
-const TYPE_KEYS = ["ammo", "ammo", "heal", "rapid", "triple", "shield"];
+// Băng đạn chiếm 1/3 — đạn có hạn nên phải có nguồn bổ sung đều
+const TYPE_KEYS = ["ammo", "ammo", "ammo", "heal", "rapid", "triple", "shield", "missile", "stealth"];
 const ITEM_FIRST_MS = 5000;
 const ITEM_EVERY_MS = 6000;
 const ITEM_LIFE_MS = 12000;
@@ -167,6 +204,16 @@ export function itemAt(map, seed, startAt, i, everyMs = ITEM_EVERY_MS, noAmmo = 
   return { key: `i${i}`, x, y, type: keys[Math.floor(rnd() * keys.length)], spawnAt, despawnAt: spawnAt + ITEM_LIFE_MS };
 }
 
+/** Chỗ trống gần máy bay để thả vật phẩm: ưu tiên phía trước mũi, tránh núi và mép màn hình */
+export function dropSpot(map, p) {
+  for (let i = 0; i < 12; i++) {
+    const a = p.a + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.55;
+    const x = p.x + Math.cos(a) * 110, y = p.y + Math.sin(a) * 110;
+    if (x > 40 && x < W - 40 && y > 40 && y < H - 40 && !terrainHit(map, x, y, ITEM_R + 8)) return { x, y };
+  }
+  return { x: p.x, y: p.y };
+}
+
 export function activeItems(sky, now) {
   if (!sky?.startAt || sky.phase !== "fight") return [];
   const map = getMap(sky.map);
@@ -177,6 +224,8 @@ export function activeItems(sky, now) {
     if (it.spawnAt > now) break;
     if (now < it.despawnAt && !sky.taken?.[it.key]) out.push(it);
   }
+  // phòng tập: vật phẩm người chơi tự thả
+  for (const it of sky.drops ?? []) if (now < it.despawnAt && !sky.taken?.[it.key]) out.push(it);
   return out;
 }
 
@@ -427,14 +476,19 @@ function blitShip(g, img, x, y, a, ship) {
 }
 
 /** Bóng máy bay trên mặt đất, lệch xuống phải cho cảm giác độ cao */
-export function drawShadow(g, p, colors) {
-  g.globalAlpha = 0.25;
+export function drawShadow(g, p, colors, alpha = 1) {
+  g.globalAlpha = 0.25 * alpha;
   blitShip(g, silhouette("ship", colors.ship, "#141830"), p.x + 14, p.y + 20, p.a, colors.ship);
   g.globalAlpha = 1;
 }
 
-export function drawPlane(g, p, colors, t) {
-  blitShip(g, sprite("ship", colors.ship), p.x, p.y, p.a, colors.ship);
+/** alpha = độ rõ khi tàng hình (0 = mất hẳn, chỉ lộ ra lúc nháy trắng vì trúng đòn) */
+export function drawPlane(g, p, colors, t, alpha = 1) {
+  if (alpha > 0) {
+    g.globalAlpha = alpha;
+    blitShip(g, sprite("ship", colors.ship), p.x, p.y, p.a, colors.ship);
+    g.globalAlpha = 1;
+  }
   // nháy trắng khi trúng đạn
   if (p.flash > 0) {
     g.globalAlpha = Math.min(1, p.flash) * 0.9;
@@ -442,8 +496,8 @@ export function drawPlane(g, p, colors, t) {
     g.globalAlpha = 1;
   }
   // khiên: p.sh = độ bền còn lại (0..1), khiên yếu thì mờ dần
-  if (p.sh > 0) {
-    const k = 0.45 + 0.55 * Math.min(1, p.sh);
+  if (p.sh > 0 && alpha > 0) {
+    const k = (0.45 + 0.55 * Math.min(1, p.sh)) * alpha;
     drawDisc(g, p.x, p.y, 20, "#2cc5f6", 0.22 * k);
     g.globalAlpha = k;
     pixelRing(g, p.x, p.y, SHIELD_R, 4, "#11a5d4");
@@ -478,14 +532,23 @@ export function drawPlaneLabel(g, p, name, colors, isMe, team) {
   g.lineWidth = 5;
   g.lineJoin = "round";
   g.strokeStyle = INK;
-  const label = isMe ? `${name} (bạn)` : name;
   // giữ chữ trong khung khi máy bay sát mép màn hình
-  const half = g.measureText(label).width / 2 + 4;
+  const half = g.measureText(name).width / 2 + 4;
   const tx = Math.max(half, Math.min(W - half, p.x));
   const ty = below ? y + (team ? 28 : 24) : y - (team ? 11 : 7);
-  g.strokeText(label, tx, ty);
+  g.strokeText(name, tx, ty);
   g.fillStyle = isMe ? "#fff" : colors.light;
-  g.fillText(label, tx, ty);
+  g.fillText(name, tx, ty);
+  if (!isMe) return;
+  // mũi tên vàng chỉ vào máy bay của mình
+  const ay = snap(below ? ty + 8 : ty - 30);
+  for (const [c, o] of [[INK, 2], ["#ffbd20", 0]]) {
+    g.fillStyle = c;
+    for (let i = 0; i < 4; i++) {
+      const hw = 8 - i * 2;
+      g.fillRect(snap(tx) - hw - o, ay + (below ? 6 - i * 2 : i * 2) - o, hw * 2 + o * 2, 2 + o * 2);
+    }
+  }
 }
 
 /* ─────────────────────────────────────────────
@@ -514,18 +577,43 @@ export function drawBullet(g, b, colors) {
   g.restore();
 }
 
+export function drawMissile(g, m) {
+  const { rows, colors } = ITEM_TYPES.missile;
+  g.save();
+  g.translate(m.x, m.y);
+  g.rotate(m.a + Math.PI / 2);
+  g.drawImage(fromRows("item-missile", rows, colors), -16, -16, 32, 32);
+  g.restore();
+}
+
+/** Khung khoá mục tiêu: bốn góc vuông. hot = tên lửa đang bám, nhấp nháy */
+export function drawLock(g, p, t, hot) {
+  if (hot && Math.floor(t * 8) % 2) return;
+  const r = 34, c = hot ? "#ff4f4f" : "#ffffff";
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const x = snap(p.x + sx * r), y = snap(p.y + sy * r);
+    for (const [w, h, col] of [[14, 8, INK], [8, 14, INK], [12, 4, c], [4, 12, c]]) {
+      const o = col === INK ? 2 : 0;
+      g.fillStyle = col;
+      g.fillRect(sx < 0 ? x - o : x - w + o, sy < 0 ? y - o : y - h + o, w, h);
+    }
+  }
+}
+
 export function drawItem(g, it, t, now) {
   const info = ITEM_TYPES[it.type];
+  const img = info.rows ? fromRows(`item-${it.type}`, info.rows, info.colors) : sprite("tile", info.tile);
   const y = it.y + Math.sin(t * 3 + it.x) * 5;
   // sắp biến mất → nhấp nháy
   const dim = it.despawnAt - now < 3000 && Math.floor(now / 140) % 2;
   g.globalAlpha = 0.25;
-  g.drawImage(silhouette("tile", info.tile, "#141830"), snap(it.x) - 10, snap(it.y) - 2, 32, 32);
+  if (info.rows) drawDisc(g, it.x + 6, it.y + 14, 5, "#141830", 0.25);
+  else g.drawImage(silhouette("tile", info.tile, "#141830"), snap(it.x) - 10, snap(it.y) - 2, 32, 32);
   drawDisc(g, it.x, y, 13, "#ffffff", dim ? 0.15 : 0.45);
   g.globalAlpha = dim ? 0.35 : 1;
   pixelRing(g, it.x, y, 28, 4, INK);
   pixelRing(g, it.x, y, 26, 4, info.color, 3, t * 10);
-  g.drawImage(sprite("tile", info.tile), snap(it.x) - 16, snap(y) - 16, 32, 32);
+  g.drawImage(img, snap(it.x) - 16, snap(y) - 16, 32, 32);
   g.globalAlpha = 1;
 }
 

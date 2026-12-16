@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { readInviteRoom, useRoomUrlSync, copyInviteLink } from "../router";
 import { loadFonts, useGameStyles, isSubmitEnter } from "../shared/gameUi";
 import { ITEM_TYPES } from "./skyWarEngine";
-import { SLOTS, TEAM_IDS, TEAM_MAX, COLOR_IDS, colorOf, teamInfo, onlineRoles, assignShips, lookOfShip, teamOf, shipName, startProblem } from "./skyWarTeams";
+import { SLOTS, TEAM_IDS, TEAM_MAX, COLOR_IDS, colorOf, teamInfo, onlineRoles, assignShips, lookOfShip, teamOf, shipName, kindOf, startProblem } from "./skyWarTeams";
 import { DEFAULT_CFG, resetCfg, loadSavedCfg, saveCfgLocal, loadShipLocal, saveShipLocal } from "./skyWarConfig";
 import SkyWarSettings from "./SkyWarSettings";
 import PlanePicker from "./PlanePicker";
@@ -15,7 +15,8 @@ import {
 } from "./skyWarService";
 import SkyWarGame from "./SkyWarGame";
 import PixelSprite from "./PixelSprite";
-import { MapArt } from "./SkyWarArt";
+import ItemIcon from "./ItemIcon";
+import { MapArt, CrownIcon, YouIcon } from "./SkyWarArt";
 
 // Font pixel có đủ dấu tiếng Việt (Press Start 2P chỉ dùng cho tên game, mã phòng, số)
 loadFonts("https://fonts.googleapis.com/css2?family=VT323&display=swap");
@@ -86,7 +87,11 @@ const STYLES = `
 .sw-code strong{font-family:'Press Start 2P',monospace;font-weight:400;font-size:20px;letter-spacing:.1em;color:var(--acc);}
 .sw-code span{color:var(--dim);}
 .sw-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;list-style:none;padding:0;margin:0;}
-.sw-slot{display:flex;align-items:center;gap:12px;padding:12px;min-height:88px;border-bottom-color:var(--pc);border-bottom-width:8px;}
+.sw-slot{position:relative;display:flex;align-items:center;gap:12px;padding:8px 12px;height:92px;border-bottom-color:var(--pc);border-bottom-width:8px;}
+.sw-slot.me,.sw-kind.on{background:var(--panel2);outline:4px solid var(--acc);outline-offset:0;}
+.sw-slot-ship{flex:none;width:64px;height:64px;display:grid;place-items:center;}
+.sw-slot-text{flex:1;min-width:0;}
+.sw-slot-host{position:absolute;top:8px;right:8px;line-height:0;}
 .sw-slot.empty{background:var(--well);box-shadow:none;}
 .sw-slot.empty{justify-content:center;border-bottom-color:var(--ink);color:var(--dim);}
 /* Chế độ chơi + hai cột phe */
@@ -119,9 +124,44 @@ const STYLES = `
 .sw-check.mod{border-color:var(--acc);}
 .sw-check input{width:26px;height:26px;margin:0;flex:none;accent-color:var(--acc);}
 .sw-check small{display:block;font-size:18px;color:var(--dim);}
-.sw-slot-name{font-size:22px;line-height:1.1;overflow-wrap:anywhere;}
-.sw-slot-meta{font-size:18px;color:var(--dim);}
-.sw-badge{display:inline-block;margin-left:6px;padding:0 6px;font-size:17px;background:var(--acc);color:var(--ink);}
+.sw-slot-name,.sw-pname,.sw-stats-name{display:flex;align-items:center;gap:8px;}
+.sw-slot-name svg,.sw-pname svg,.sw-stats-name svg,.sw-team-head svg{flex:none;}
+.sw-slot-name span,.sw-pname > span:not(.sw-off){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sw-slot-name{font-size:22px;line-height:1.1;}
+.sw-slot-name span{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;}
+.sw-slot:has(.sw-slot-host) .sw-slot-name{padding-right:24px;}
+.sw-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+.sw-slot-meta{font-size:19px;color:var(--dim);white-space:nowrap;}
+.sw-slot-meta.off{color:#ffb09a;}
+/* So sánh 3 kiểu máy bay */
+.sw-kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:16px;}
+.sw-kind{padding:10px 12px 12px;background:#30374f;border:4px solid var(--ink);}
+.sw-kind-head{display:flex;align-items:center;gap:10px;min-height:48px;}
+.sw-kind h3{font-size:24px;font-weight:400;line-height:1;margin:0;color:#fff;}
+.sw-kind.on h3{color:var(--acc);}
+.sw-kind p,.sw-kind-off{margin:4px 0 8px;font-size:18px;line-height:1.15;color:var(--dim);}
+.sw-kind p{min-height:42px;}
+.sw-kind-off{margin:14px 0 0;}
+.sw-kind dl{margin:0;display:grid;gap:4px;}
+.sw-kind dl > div{display:grid;grid-template-columns:88px 1fr;align-items:center;gap:8px;font-size:19px;line-height:1.1;}
+.sw-kind dt{color:var(--dim);}
+.sw-kind dd{margin:0;display:flex;align-items:center;gap:8px;}
+.sw-kind dd b{min-width:3.2ch;text-align:right;font-weight:400;}
+.sw-kind dd small{width:4.2ch;text-align:right;font-size:18px;color:inherit;opacity:.85;}
+.sw-kinds-note{margin:14px 0 -6px;font-size:19px;color:var(--dim);}
+.sw-bar{flex:1;height:14px;border:3px solid var(--ink);background:var(--well);}
+.sw-bar i{display:block;height:100%;background:#afb3c5;}
+.sw-kind .up i{background:#b6d53c;}.sw-kind .up dd{color:#d6ec7c;}
+.sw-kind .down i{background:#fc683b;}.sw-kind .down dd{color:#ffb09a;}
+/* Thành tích cuối trận */
+.sw-stats{width:100%;border-collapse:separate;border-spacing:0 4px;margin:8px 0;text-align:right;font-size:21px;line-height:1.1;}
+.sw-stats th,.sw-stats td{font-weight:400;padding:4px 10px;}
+.sw-stats thead th{font-size:18px;color:var(--dim);padding-bottom:0;}
+.sw-stats th:first-child{text-align:left;}
+.sw-stats tbody th,.sw-stats tbody td{background:#30374f;}
+.sw-stats tbody th{border-left:10px solid var(--pc);}
+.sw-stats tr.me th,.sw-stats tr.me td{background:var(--panel2);}
+.sw-stats tbody small{display:block;font-size:18px;color:var(--acc);}
 .sw-roomactions{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px;align-items:center;}
 .sw-wait{color:var(--dim);}
 
@@ -130,20 +170,20 @@ const STYLES = `
 .sw-game{max-width:clamp(640px,calc((100dvh - 190px) * 16 / 9),1280px);margin:0 auto;}
 .sw-game.teams{max-width:clamp(640px,calc((100dvh - 220px) * 16 / 9),1280px);}
 .sw-team{flex:1 1 300px;min-width:0;border:4px solid var(--ink);border-top:8px solid var(--tc);background:#30374f;padding:4px 8px 8px;}
-.sw-team-head{display:flex;align-items:center;gap:4px;margin-bottom:4px;}
+.sw-team-head{display:flex;align-items:center;gap:8px;margin-bottom:4px;}
 .sw-team-head .sw-pips{margin-left:auto;}
 .sw-team-cards{display:flex;flex-wrap:wrap;gap:6px;}
 .sw-team .sw-pcard{flex:1 1 130px;min-width:0;padding:4px 8px;}
 .sw-team-label{color:#fff;background:var(--ink);border-left:12px solid var(--tc);padding:0 14px;font-size:clamp(18px,2.2vw,26px);}
 .sw-scorebar{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-bottom:10px;}
 .sw-pcard{flex:1 1 190px;display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom-color:var(--pc);}
-.sw-pcard.me{background:var(--panel2);}
+.sw-pcard.me{background:var(--panel2);outline:4px solid var(--acc);outline-offset:-4px;}
 .sw-pcard.dead{opacity:.5;}
 .sw-av{width:40px;height:40px;border-radius:0;border:3px solid var(--ink);display:grid;place-items:center;background:var(--pc);color:var(--ink);font-size:24px;flex:none;}
 .sw-pilot{background:var(--well);}
 .sw-pinfo{flex:1;min-width:0;}
 .sw-pname{line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.sw-you,.sw-off{margin-left:6px;font-size:17px;padding:0 5px;background:var(--ink);}
+.sw-off{font-size:17px;padding:0 5px;}
 .sw-off{background:#a5321a;}
 .sw-hp{height:14px;border:3px solid var(--ink);background:var(--well);margin:3px 0;overflow:hidden;}
 .sw-hp-fill{height:100%;background:linear-gradient(#d6ec7c 40%,#92b115 0);transform-origin:left;transition:transform .15s steps(3);}
@@ -152,6 +192,9 @@ const STYLES = `
 .sw-pips span.on{background:var(--pc);}
 .sw-icon-btn{width:52px;min-height:48px;color:var(--text);display:grid;place-items:center;cursor:pointer;}
 .sw-stage{position:relative;overflow:hidden;border:4px solid var(--ink);aspect-ratio:16/9;background:#8bd3e6;}
+.sw-stage{user-select:none;-webkit-user-select:none;}
+.sw-lockhint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);border:3px solid var(--acc);white-space:nowrap;z-index:1;}
+.sw-root .sw-canvas:focus{outline:none;}
 .sw-canvas{display:block;width:100%;height:100%;cursor:none;touch-action:none;}
 .sw-chip{display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:22px;}
 .sw-chip strong{color:var(--acc);font-weight:400;font-size:26px;}
@@ -224,6 +267,8 @@ const STYLES = `
 .sw-field-row input:disabled{cursor:default;opacity:.65;}
 .sw-field-num{width:80px;min-height:40px;padding:2px 6px;font-size:20px;}
 
+.sw-drops{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;}
+.sw-drops .sw-btn{display:inline-flex;align-items:center;gap:4px;padding:4px 6px;}
 .sw-help{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:12px;font-size:19px;color:var(--dim);}
 .sw-legend{display:flex;flex-wrap:wrap;gap:6px 14px;}
 .sw-legend i{font-style:normal;display:inline-flex;align-items:center;gap:6px;}
@@ -254,12 +299,12 @@ function ControlsHelp() {
     <div className="sw-rules">
       <div><b>Bay</b><br /><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hoặc <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></div>
       <div><b>Ngắm 360°</b><br />Rê chuột, mũi máy bay luôn quay theo con trỏ</div>
-      <div><b>Bắn</b><br />Chuột trái (giữ để bắn liên tục) hoặc <kbd>Space</kbd></div>
+      <div><b>Bắn</b><br />Chuột trái (giữ để bắn liên tục) hoặc <kbd>Space</kbd><br />Nhặt tên lửa thì có {DEFAULT_CFG.missileTime} giây để phóng bằng chuột phải hoặc <kbd>E</kbd>. Đang bay mà gặp kẻ khác gần hơn, tên lửa tự đổi mục tiêu. Đuổi {DEFAULT_CFG.missileLife} giây không trúng thì nó biến mất. Cua gấp hoặc nấp sau núi để né.</div>
       <div><b>Đạn có hạn</b><br />Mặc định {DEFAULT_CFG.ammoStart} viên mỗi ván, bắn {DEFAULT_CFG.fireRate} viên/giây. Hết đạn thì nhặt hộp băng đạn.</div>
       <div><b>Luật</b><br />Mỗi ván 1 mạng. Núi cản máy bay và đạn nhưng đâm vào không mất máu. Hai máy bay đâm nhau thì nổ, mỗi bên mất {DEFAULT_CFG.collideDmg} máu (bên có khiên chỉ mất khiên). Thắng {DEFAULT_CFG.wins} ván là vô địch. Chủ phòng chỉnh được mọi chỉ số.</div>
       <div><b>Chia phe</b><br />Hai phe, mỗi phe một màu, tối đa {TEAM_MAX} người. Hạ hết phe kia là thắng ván. Đạn bay xuyên qua đồng đội, đâm đồng đội chỉ bị đẩy ra. Hai phe lệch người vẫn chơi được.</div>
       <div><b>Bo thu dần</b><br />Đánh được {DEFAULT_CFG.zoneAfter / 60} phút thì vùng an toàn co về một điểm ngẫu nhiên trong {DEFAULT_CFG.zoneTime} giây. Ở ngoài bo mất {DEFAULT_CFG.zoneDmg} máu mỗi giây, khiên không đỡ được.</div>
-      <div><b>Vật phẩm</b><ul>{Object.entries(ITEM_TYPES).map(([k, t]) => <li key={k}><PixelSprite i={t.tile} scale={1.5} />{t.label}</li>)}</ul></div>
+      <div><b>Vật phẩm</b><ul>{Object.entries(ITEM_TYPES).map(([k, t]) => <li key={k}><ItemIcon type={k} />{t.label}</li>)}</ul></div>
     </div>
   );
 }
@@ -441,16 +486,14 @@ export default function SkyWarApp() {
       );
     }
     return (
-      <li key={r} className="sw-slot" style={{ "--pc": lookOfShip(ships[r]).body }}>
-        <PixelSprite sheet="ship" i={ships[r]} scale={2} />
-        <div style={{ minWidth: 0 }}>
-          <div className="sw-slot-name">
-            {p.name}
-            {r === myRole && <span className="sw-badge">bạn</span>}
-            {r === host && <span className="sw-badge">chủ phòng</span>}
-          </div>
-          <div className="sw-slot-meta">{shipName(ships[r])}{p.online === false ? " · mất kết nối" : ""}</div>
+      <li key={r} className={`sw-slot${r === myRole ? " me" : ""}`} style={{ "--pc": lookOfShip(ships[r]).body }}>
+        <span className="sw-slot-ship"><PixelSprite sheet="ship" i={ships[r]} scale={2} /></span>
+        <div className="sw-slot-text">
+          <div className="sw-slot-name" title={p.name}>{r === myRole && <YouIcon />}<span>{p.name}</span></div>
+          {p.online === false ? <div className="sw-slot-meta off">Mất kết nối</div> : <div className="sw-slot-meta">{kindOf(ships[r]).name}</div>}
+          <span className="sw-sr">{shipName(ships[r])}{r === myRole ? ", là bạn" : ""}{r === host ? ", chủ phòng" : ""}</span>
         </div>
+        {r === host && <span className="sw-slot-host" title="Chủ phòng"><CrownIcon /></span>}
       </li>
     );
   };
@@ -484,7 +527,7 @@ export default function SkyWarApp() {
             ))}
           </div>
           {isTeam && isHost && <button className="sw-btn" disabled={online.length < 2} onClick={() => randomTeams(roomId)}>Chia ngẫu nhiên</button>}
-          <span className="sw-wait">{isTeam ? "Mỗi phe chọn một màu, đồng đội mỗi người một kiểu máy bay." : "Mỗi người tự chiến đấu, còn lại cuối cùng là thắng."}</span>
+          <span className="sw-wait">{isTeam ? "Mỗi phe chọn một màu, đồng đội mỗi người một kiểu máy bay." : "Mỗi người một màu, xuất phát ở góc ngẫu nhiên. Sống sót cuối cùng là thắng."}</span>
         </div>
 
         {isTeam ? (

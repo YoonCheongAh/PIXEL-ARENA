@@ -21,6 +21,10 @@ export const CFG_FIELDS = [
   { key: "shieldTime",  label: "Khiên tồn tại",           unit: "giây",      min: 1,   max: 60,   step: 1,   def: 10 },
   { key: "shieldHp",    label: "Khiên đỡ đạn",             unit: "sát thương", min: 5,  max: 500,  step: 5,   def: 30 },
   { key: "healAmt",     label: "Máu hồi mỗi bình",        unit: "máu",       min: 5,   max: 500,  step: 5,   def: 35 },
+  { key: "missileDmg",  label: "Sát thương tên lửa",      unit: "máu",       min: 5,   max: 500,  step: 5,   def: 30 },
+  { key: "missileTime", label: "Giữ tên lửa để phóng",   unit: "giây",      min: 2,   max: 60,   step: 1,   def: 10 },
+  { key: "missileLife", label: "Tên lửa đuổi trong",     unit: "giây",      min: 1,   max: 15,   step: 0.5, def: 3 },
+  { key: "stealthTime", label: "Tàng hình",               unit: "giây",      min: 1,   max: 30,   step: 1,   def: 5 },
   { key: "itemEvery",   label: "Vật phẩm rơi mỗi",        unit: "giây",      min: 2,   max: 60,   step: 1,   def: 6 },
   { key: "zoneAfter",   label: "Bo bắt đầu thu sau",      unit: "giây",      min: 0,   max: 600,  step: 10,  def: 180, zero: "Không có bo" },
   { key: "zoneTime",    label: "Bo thu hết trong",        unit: "giây",      min: 20,  max: 300,  step: 10,  def: 120 },
@@ -33,8 +37,9 @@ export const MODES = ["solo", "team"];
 const normMode = v => (MODES.includes(v) ? v : "solo");
 
 // colorL, colorR: màu phe trái, phe phải = cột trong bộ sprite máy bay (0..3)
+// classes: 3 kiểu máy bay có thế mạnh khác nhau (KINDS trong skyWarTeams.js)
 // friendly: đạn và cú đâm có làm đồng đội mất máu không
-export const DEFAULT_CFG = { map: DEFAULT_MAP_CHOICE, mode: "solo", friendly: false, colorL: 1, colorR: 0, ...Object.fromEntries(CFG_FIELDS.map(f => [f.key, f.def])) };
+export const DEFAULT_CFG = { map: DEFAULT_MAP_CHOICE, mode: "solo", classes: true, friendly: false, colorL: 1, colorR: 0, ...Object.fromEntries(CFG_FIELDS.map(f => [f.key, f.def])) };
 
 function clampField(f, v) {
   const n = Number(v);
@@ -45,7 +50,7 @@ function clampField(f, v) {
 
 /** Chuẩn hoá cấu hình từ server/localStorage: thiếu thì lấy mặc định, vượt khoảng thì kẹp lại */
 export function normCfg(raw) {
-  const out = { map: MAP_CHOICES.includes(raw?.map) ? raw.map : DEFAULT_MAP_CHOICE, mode: normMode(raw?.mode), friendly: raw?.friendly === true };
+  const out = { map: MAP_CHOICES.includes(raw?.map) ? raw.map : DEFAULT_MAP_CHOICE, mode: normMode(raw?.mode), classes: raw?.classes !== false, friendly: raw?.friendly === true };
   const color = (v, def) => (Number.isInteger(v) && v >= 0 && v < 4 ? v : def);
   out.colorL = color(raw?.colorL, DEFAULT_CFG.colorL);
   out.colorR = color(raw?.colorR, DEFAULT_CFG.colorR);
@@ -57,7 +62,7 @@ export function normCfg(raw) {
 export function normField(key, v) {
   if (key === "map") return MAP_CHOICES.includes(v) ? v : DEFAULT_MAP_CHOICE;
   if (key === "mode") return normMode(v);
-  if (key === "friendly") return v === true;
+  if (key === "friendly" || key === "classes") return v === true;
   const f = CFG_FIELDS.find(x => x.key === key);
   return f ? clampField(f, v) : v;
 }

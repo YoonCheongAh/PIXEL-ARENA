@@ -27,6 +27,8 @@ Trang web gom 9 minigame chơi ngay trên trình duyệt, phần lớn chơi onl
 - **Bay:** WASD hoặc phím mũi tên.
 - **Ngắm:** di chuột.
 - **Bắn:** chuột trái hoặc phím cách.
+- **Phóng tên lửa (sau khi nhặt được):** chuột phải hoặc phím E.
+- **Chuột:** được khoá trong khung game khi chơi, bấm Esc để nhả.
 
 Chủ phòng chỉnh được bản đồ, chế độ chơi và các chỉ số như máu, tốc độ bắn, sát thương, vòng bo trong phòng chờ.
 

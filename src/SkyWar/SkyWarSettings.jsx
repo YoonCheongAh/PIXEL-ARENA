@@ -58,6 +58,10 @@ export default function SkyWarSettings({ cfg, onChange, onReset, title = "Chỉ 
       <h3 className="sw-settings-sub">Bản đồ</h3>
       <MapPicker value={cfg.map} onChange={readOnly ? null : v => onChange("map", v)} />
       <h3 className="sw-settings-sub">Chỉ số</h3>
+      <label className={`sw-check${cfg.classes ? "" : " mod"}`}>
+        <input type="checkbox" checked={cfg.classes} disabled={readOnly} onChange={e => onChange("classes", e.target.checked)} />
+        <span>Mỗi kiểu máy bay một thế mạnh<small>Bật thì máu, tốc độ, đạn bên dưới là của kiểu Cân bằng, hai kiểu kia tăng giảm theo. Tắt thì mọi máy bay như nhau.</small></span>
+      </label>
       {showFriendly && (
         <label className={`sw-check${cfg.friendly ? " mod" : ""}`}>
           <input type="checkbox" checked={cfg.friendly} disabled={readOnly} onChange={e => onChange("friendly", e.target.checked)} />
