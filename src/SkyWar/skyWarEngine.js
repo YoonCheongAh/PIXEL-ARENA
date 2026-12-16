@@ -8,6 +8,7 @@ import { getMap } from "./skyWarMaps";
 import { hash, paintPeaks } from "./skyWarPeaks";
 import { PX, SHIP_FIT, makeCanvas, cached, sprite, silhouette, fromRows } from "./skyWarSprites";
 import { paintTerrain } from "./skyWarTerrain";
+import { paintCity } from "./skyWarCity";
 import { drawScene } from "./skyWarAmbient";
 
 export const W = 1280;
@@ -243,7 +244,7 @@ const LW = W / PX, LH = H / PX;
 export function mapLayer(map) {
   return cached(`map-${map.id}`, () => {
     const [canvas, g] = makeCanvas(LW, LH);
-    const ground = paintTerrain(g, map);
+    const ground = map.streets ? paintCity(g, map) : paintTerrain(g, map);
     paintPeaks(g, map, LW, LH, PX);
     return { canvas, ...ground };
   });
@@ -312,6 +313,12 @@ export function drawWeather(g, map, t, calm) {
       sw = 6 + Math.floor(a * 4) * 2;
       sh = 2;
       alpha = 0.3 + b * 0.3;
+    } else if (w.kind === "rain") {
+      x = b * W - t * 60;
+      y = c * H + t * (420 + a * 160);
+      sw = 2;
+      sh = 10 + Math.floor(a * 4) * 2;
+      alpha = 0.14 + b * 0.2;
     } else {
       x = b * W + t * (8 + a * 14);
       y = c * H - t * (5 + b * 8);

@@ -3,6 +3,7 @@
    land:  lưới thô 20×12 (mỗi ô 64px): G = cỏ/tuyết, D = đất, "." = nước.
           Chỉ để vẽ, máy bay bay qua thoải mái.
    paths, lakes, decor, boats: đường mòn, hồ băng, công trình, thuyền. Cũng chỉ để vẽ.
+   streets: phố của bản đồ thành phố, vẽ ở skyWarCity.js.
    peaks: vật cản cao, chặn máy bay và đạn. kind = cách vẽ (skyWarPeaks.js);
           n = độ vuông của vùng va chạm (mặc định 2 = elip).
    Mọi map đối xứng tâm để các vị trí xuất phát công bằng.
@@ -157,6 +158,44 @@ export const MAPS = {
       trail: "255,255,255",
       glint: "#6f9fd0",
       weather: { kind: "snow", count: 110, color: "#ffffff" },
+    },
+  },
+
+  neon: {
+    id: "neon",
+    name: "Thành Phố Neon",
+    desc: "Đêm mưa giữa 9 toà cao ốc. Luồn phố, núp góc nhà, cắt đuôi tên lửa.",
+    land: mirror(Array(6).fill(".GGGGGGGGGGGGGGGGGG.")),
+    // phố: toạ độ tim đường; bridges = phố ngang chạy tiếp qua sông
+    streets: { x: [140, 460, 820, 1140], y: [70, 270, 450, 650], bridges: [270, 450] },
+    peaks: [
+      { x: 640, y: 360, rx: 52, ry: 48, kind: "tower", n: 8, hue: "#ffd84f", roof: "spire" },
+      { x: 330, y: 170, rx: 62, ry: 48, kind: "tower", n: 8, hue: "#ff5fb8", roof: "pad" },
+      { x: 950, y: 550, rx: 62, ry: 48, kind: "tower", n: 8, hue: "#ff5fb8", roof: "pad" },
+      { x: 600, y: 165, rx: 70, ry: 42, kind: "tower", n: 8, hue: "#45d8ff", roof: "vents" },
+      { x: 680, y: 555, rx: 70, ry: 42, kind: "tower", n: 8, hue: "#45d8ff", roof: "vents" },
+      { x: 950, y: 172, rx: 48, ry: 52, kind: "tower", n: 8, hue: "#a98bff", roof: "spire" },
+      { x: 330, y: 548, rx: 48, ry: 52, kind: "tower", n: 8, hue: "#a98bff", roof: "spire" },
+      { x: 370, y: 360, rx: 44, ry: 46, kind: "tower", n: 8, hue: "#5ff0b0", roof: "pool" },
+      { x: 910, y: 360, rx: 44, ry: 46, kind: "tower", n: 8, hue: "#5ff0b0", roof: "pool" },
+    ],
+    itemSpots: [[460, 270], [820, 450], [820, 270], [460, 450], [140, 360], [1140, 360], [640, 70], [640, 650]],
+    targets: [
+      { cx: 640, cy: 62, ax: 420, ay: 10, f1: 0.35, f2: 0.7, ph: 0 },
+      { cx: 640, cy: 658, ax: 420, ay: 10, f1: 0.42, f2: 0.6, ph: 2 },
+      { cx: 190, cy: 360, ax: 50, ay: 130, f1: 0.5, f2: 0.4, ph: 4 },
+    ],
+    paths: [],
+    decor: [],
+    theme: {
+      biome: "city",
+      foam: "#35629c",
+      outline: "#0d0f22",
+      debris: ["#3c4274", "#757bb5", "#7fe3ff"],
+      clouds: { color: "#6a6fa8", shade: "#4b4f86", alpha: 0.22, count: 3 },
+      trail: "255,255,255",
+      glint: "#5fa8d8",
+      weather: { kind: "rain", count: 70, color: "#a9c8ff" },
     },
   },
 };

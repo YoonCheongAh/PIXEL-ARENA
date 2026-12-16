@@ -142,14 +142,58 @@ function ice(put, p) {
   });
 }
 
-const PAINTERS = { rock, mesa, hoodoo, ice };
+/* ── Nhà cao tầng: mái phẳng viền neon (p.hue), mặt tiền phía nam đầy cửa sổ sáng đèn ── */
+const FACADE = 15;
+const WINDOWS = ["#ffe08a", "#ffe08a", "#ffb765", "#7fe3ff", "#3c4274", "#3c4274"];
+function tower(put, p) {
+  const inside = (x, y) => Math.abs((x + 0.5 - p.x) / p.rx) ** p.n + Math.abs((y + 0.5 - p.y) / p.ry) ** p.n < 1;
+  const seed = Math.round(p.x * 3 + p.y * 7);
+  const top = p.y - p.ry, bottom = p.y + p.ry - FACADE; // phạm vi mái
+  const cy = (top + bottom) / 2;
+  eachPixel(p, (x, y) => {
+    if (!inside(x, y)) return;
+    const a = Math.floor(x - p.x + p.rx);
+    if (!inside(x, y + FACADE)) {
+      let k = 0; // tầng thứ mấy tính từ mái xuống
+      while (!inside(x, y + FACADE - k - 1)) k++;
+      const floor = Math.floor((k - 1) / 4), lit = a % 5 > 1 && (k - 1) % 4 > 1;
+      put(x, y, k < 1 ? p.hue : !lit ? (a % 10 < 2 ? "#1b1f42" : "#252a55") : WINDOWS[Math.floor(hash(seed + Math.floor(a / 5) * 13 + floor * 5, 35) * WINDOWS.length)]);
+      return;
+    }
+    const edge = k => !inside(x - k, y) || !inside(x + k, y) || !inside(x, y - k) || !inside(x, y + FACADE + k);
+    if (edge(1)) { put(x, y, "#ffffff"); return; }
+    if (edge(3)) { put(x, y, p.hue); return; }
+    if (edge(4)) { put(x, y, "#2a2e58"); return; }
+    const u = x + 0.5 - p.x, v = y + 0.5 - cy, d = Math.hypot(u, v);
+    const r = Math.min(p.rx, p.ry - FACADE / 2) - 7;
+    let c = (Math.floor(u / 6) + Math.floor(v / 6)) % 2 ? "#565b92" : "#5d639c";
+    if (p.roof === "pad") { // bãi đáp trực thăng
+      if (d < r) c = d > r - 1.6 ? "#ffd76a" : "#474b80";
+      if ((Math.abs(Math.abs(u) - 3) < 1 && Math.abs(v) < 5) || (Math.abs(u) < 3 && Math.abs(v) < 1)) c = "#eef1ff";
+    } else if (p.roof === "spire") { // tháp bậc có kim thu sóng
+      const e = Math.max(Math.abs(u) / (p.rx - 8), Math.abs(v) / (p.ry - FACADE / 2 - 7));
+      if (e < 1) c = e > 0.86 ? (u + v < 0 ? "#9aa1dc" : "#343966") : "#6a70ad";
+      if (e < 0.55) c = e > 0.4 ? p.hue : u + v < 0 ? "#c3c8f2" : "#8a90cc";
+      if (d < 2) c = "#ffffff";
+    } else if (p.roof === "pool") { // hồ bơi trên mái
+      const e = Math.max(Math.abs(u) / (p.rx * 0.55), Math.abs(v) / (r * 0.6));
+      if (e < 1) c = e > 0.82 ? "#c3c8f2" : (x + y * 2) % 9 < 2 ? "#a6f2ff" : "#3cb9e0";
+    } else { // dãy máy lạnh
+      const i = ((Math.floor(u) % 11) + 11) % 11, j = ((Math.floor(v) % 10) + 10) % 10;
+      if (i > 2 && j > 2 && Math.abs(u) < p.rx - 8) c = i === 3 || j === 3 ? "#9aa1dc" : i > 5 && i < 9 && j > 5 && j < 9 ? "#2a2e58" : "#757bb5";
+    }
+    put(x, y, c);
+  });
+}
+
+const PAINTERS = { rock, mesa, hoodoo, ice, tower };
 
 /** Vẽ mọi vật cản lên g (canvas w×h, cỡ 1/scale thế giới) */
 export function paintPeaks(g, map, w, h, scale) {
   const px = new Array(w * h).fill(null);
   const put = (x, y, c) => { if (x >= 0 && y >= 0 && x < w && y < h) px[y * w + x] = c; };
   for (const p of map.peaks) {
-    PAINTERS[p.kind](put, { x: p.x / scale, y: p.y / scale, rx: p.rx / scale, ry: p.ry / scale, n: p.n ?? 2 });
+    PAINTERS[p.kind](put, { ...p, x: p.x / scale, y: p.y / scale, rx: p.rx / scale, ry: p.ry / scale, n: p.n ?? 2 });
   }
   const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? null : px[y * w + x]);
   for (let y = 0; y < h; y++) {

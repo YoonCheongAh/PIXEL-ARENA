@@ -241,7 +241,7 @@ const STYLES = `
 .sw-settings-head h2{font-size:28px;font-weight:400;line-height:1;margin:0;color:var(--acc);}
 .sw-settings-note{color:var(--dim);flex:1;}
 .sw-settings-sub{font-size:22px;font-weight:400;color:#fff;margin:14px 0 8px;}
-.sw-maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;}
+.sw-maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;}
 .sw-map{display:flex;flex-direction:column;align-items:stretch;gap:4px;text-align:left;padding:8px;border:4px solid var(--ink);border-radius:0;
   background:var(--well);color:var(--text);font:inherit;cursor:pointer;}
 .sw-map:hover:not(.ro):not(.on){border-color:#97a1bf;}

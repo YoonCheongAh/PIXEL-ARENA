@@ -11,10 +11,10 @@ import { hash, noise } from "./skyWarPeaks";
 import { makeCanvas } from "./skyWarSprites";
 import { BIOMES, FIELD, PLANK, RAIL, ROOFS, SHAPES, SLAB, pal, rgb } from "./skyWarScenery";
 
-const LW = 640, LH = 360;
+export const LW = 640, LH = 360;
 const CELL = 32, OFF_Y = -12; // lưới đất cao hơn màn hình một chút nên căn giữa
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const mix = (a, b, k) => {
+export const mix = (a, b, k) => {
   const f = s => Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * k) << s;
   return f(16) | f(8) | f(0);
 };
@@ -47,7 +47,7 @@ export function smoothPath(points) {
 }
 
 /** Khoảng cách gần đúng tới bờ (quét hai lượt) */
-function shoreDistance(land) {
+export function shoreDistance(land) {
   const d = new Float32Array(LW * LH).fill(999);
   for (let y = 0; y < LH; y++) {
     for (let x = 0; x < LW; x++) {

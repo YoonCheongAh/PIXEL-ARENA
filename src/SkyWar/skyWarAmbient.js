@@ -6,6 +6,7 @@
 import { fract, hash, noise } from "./skyWarPeaks";
 import { PX, cached, fromRows, makeCanvas } from "./skyWarSprites";
 import { paintMask, smoothPath } from "./skyWarTerrain";
+import { drawTraffic } from "./skyWarCity";
 
 const W = 1280, H = 720, LW = W / PX, LH = H / PX;
 const snap = v => Math.round(v / PX) * PX;
@@ -211,6 +212,7 @@ export function drawScene(g, map, layer, time, calm) {
     if (wide) g.fillRect(x + 6, y + PX * 2, 6, PX);
   }
   if (map.boats) boats(g, map, t);
+  if (map.streets) drawTraffic(g, map, t);
   if (map.paths.some(p => p.rail)) train(g, map, t);
   mills(g, map, t);
   embers(g, map, t);
