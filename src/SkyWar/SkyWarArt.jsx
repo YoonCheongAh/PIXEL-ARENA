@@ -128,6 +128,23 @@ const SPEAKER_OFF = [
   "...##......",
   "....#......",
 ];
+/** Nốt nhạc kèm vạch âm lượng 0..3 */
+const NOTE = [
+  "....####......",
+  "....####......",
+  "....#..#......",
+  "....#..#.....c",
+  "....#..#.....c",
+  "....#..#...b.c",
+  ".####.##...b.c",
+  ".####.##.a.b.c",
+  "..##...#.a.b.c",
+];
+export function NoteIcon({ level }) {
+  const on = n => (level >= n ? "currentColor" : "rgba(255,255,255,.22)");
+  return <BitIcon rows={NOTE} size={2} colors={{ "#": level ? "currentColor" : "rgba(255,255,255,.4)", a: on(1), b: on(2), c: on(3) }} />;
+}
+
 export function SpeakerIcon({ muted }) {
   return <BitIcon rows={muted ? SPEAKER_OFF : SPEAKER} size={2} colors={{ "#": "currentColor" }} />;
 }

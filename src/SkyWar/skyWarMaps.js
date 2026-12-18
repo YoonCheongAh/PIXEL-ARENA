@@ -51,6 +51,7 @@ export const MAPS = {
     boats: [[600, 130, 46], [650, 566, 26], [110, 300, 50], [1170, 420, 50]],
     theme: {
       biome: "isles",
+      music: { track: "level1" },
       foam: "#ffffff",
       gulls: true,
       outline: "#434a5f",
@@ -99,6 +100,7 @@ export const MAPS = {
     ],
     theme: {
       biome: "desert",
+      music: { track: "level2" },
       foam: "#d9f3ea",
       outline: "#472a38",
       debris: ["#84474a", "#b86d50", "#f4ac66"],
@@ -150,6 +152,7 @@ export const MAPS = {
     ],
     theme: {
       biome: "polar",
+      music: { track: "level1", rate: 0.92 }, // chậm và trầm hơn cho hợp đêm tuyết
       foam: "#9cc4e8",
       aurora: true,
       outline: "#243052",
@@ -189,6 +192,7 @@ export const MAPS = {
     decor: [],
     theme: {
       biome: "city",
+      music: { track: "level3" },
       foam: "#35629c",
       outline: "#0d0f22",
       debris: ["#3c4274", "#757bb5", "#7fe3ff"],

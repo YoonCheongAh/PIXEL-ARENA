@@ -3,7 +3,8 @@ const MUTE_KEY = "skywar_muted";
 let ctx = null;
 let muted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; } catch { return false; } })();
 
-function ac() {
+/** Bộ phát âm dùng chung cho hiệu ứng và nhạc nền; null nếu trình duyệt không hỗ trợ */
+export function audioContext() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
@@ -15,7 +16,7 @@ function ac() {
 
 function tone({ type = "square", from, to = from, dur = 0.1, vol = 0.1, delay = 0 }) {
   if (muted) return;
-  const a = ac();
+  const a = audioContext();
   if (!a) return;
   const t0 = a.currentTime + delay;
   const o = a.createOscillator();
@@ -33,7 +34,7 @@ function tone({ type = "square", from, to = from, dur = 0.1, vol = 0.1, delay = 
 
 function noise({ dur = 0.3, vol = 0.25, cutoff = 1200 }) {
   if (muted) return;
-  const a = ac();
+  const a = audioContext();
   if (!a) return;
   const len = Math.floor(a.sampleRate * dur);
   const buf = a.createBuffer(1, len, a.sampleRate);
@@ -64,6 +65,7 @@ export const sfx = {
   missile: () => { noise({ dur: 0.5, vol: 0.16, cutoff: 1800 }); tone({ type: "sawtooth", from: 180, to: 520, dur: 0.35, vol: 0.06 }); },
   locked: () => [988, 988, 988].forEach((f, i) => tone({ type: "square", from: f, dur: 0.07, vol: 0.06, delay: i * 0.12 })),
   stealth: () => [880, 660, 440].forEach((f, i) => tone({ type: "sine", from: f, to: f * 0.7, dur: 0.14, vol: 0.09, delay: i * 0.07 })),
+  emote: k => [[660, 880, 990], [520, 440, 330], [740, 620, 740]][k - 1].forEach((f, i) => tone({ type: "triangle", from: f, dur: 0.08, vol: 0.06, delay: i * 0.07 })),
   win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: "triangle", from: f, dur: 0.16, vol: 0.1, delay: i * 0.1 })),
 };
 

@@ -29,7 +29,7 @@ import { resolveMap } from "./skyWarMaps";
 export const GAME_TYPE = "skywar";
 export const MAX_PLAYERS = 4;
 export const COUNTDOWN_MS = 3000;
-export const ROUND_END_MS = 3500;
+export const ROUND_END_MS = 5500; // đủ để chiếu hết đoạn phát lại (REPLAY_TOTAL trong skyWarReplay.js)
 
 function genRoomId() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

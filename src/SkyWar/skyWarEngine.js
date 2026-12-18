@@ -8,6 +8,7 @@ import { getMap } from "./skyWarMaps";
 import { hash, paintPeaks } from "./skyWarPeaks";
 import { PX, SHIP_FIT, makeCanvas, cached, sprite, silhouette, fromRows } from "./skyWarSprites";
 import { paintTerrain } from "./skyWarTerrain";
+import { EMOTE_COLORS, emoteOf } from "./skyWarEmotes";
 import { paintCity } from "./skyWarCity";
 import { drawScene } from "./skyWarAmbient";
 
@@ -447,6 +448,22 @@ export function drawPlane(g, p, colors, t, alpha = 1) {
     pixelRing(g, p.x, p.y, 39, 4, "#d8f6ff", 4, t * 16);
     g.globalAlpha = 1;
   }
+}
+
+/** Mặt cảm xúc trong ô thoại bên cạnh máy bay */
+export function drawEmote(g, p, now) {
+  const e = emoteOf(p, now);
+  if (!e) return;
+  const left = p.x > W - 90; // sát mép phải thì nhảy sang trái
+  const hop = e.age < 160 ? 6 : e.age < 260 ? -2 : 0;
+  const x = snap(left ? p.x - 74 : p.x + 32), y = snap(Math.max(4, Math.min(H - 50, p.y - 40))) + hop;
+  for (const [color, o] of [[INK, 2], ["#ffffff", 0]]) {
+    g.fillStyle = color;
+    g.fillRect(x - o, y + 2 - o, 42 + o * 2, 38 + o * 2);
+    g.fillRect(x + 2 - o, y - o, 38 + o * 2, 42 + o * 2);
+    g.fillRect(left ? x + 40 - o : x - 4 - o, y + 26 - o, 6 + o * 2, 6 + o * 2);
+  }
+  g.drawImage(fromRows(`emote${e.code}`, e.rows, EMOTE_COLORS), x + 4, y + 4, 33, 33);
 }
 
 /** team = đang chia phe: khung máu viền thêm màu phe (cũng là màu máy bay) */

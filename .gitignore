@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Graphify (sinh ra tren may, tao lai bang /graphify)
+graphify-out/

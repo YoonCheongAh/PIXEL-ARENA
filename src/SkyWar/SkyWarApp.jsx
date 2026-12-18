@@ -16,7 +16,10 @@ import {
 import SkyWarGame from "./SkyWarGame";
 import PixelSprite from "./PixelSprite";
 import ItemIcon from "./ItemIcon";
-import { MapArt, CrownIcon, YouIcon } from "./SkyWarArt";
+import { BitIcon, MapArt, CrownIcon, YouIcon } from "./SkyWarArt";
+import { EMOTES, EMOTE_COLORS } from "./skyWarEmotes";
+import MusicButton from "./MusicButton";
+import { playMusic } from "./skyWarMusic";
 
 // Font pixel có đủ dấu tiếng Việt (Press Start 2P chỉ dùng cho tên game, mã phòng, số)
 loadFonts("https://fonts.googleapis.com/css2?family=VT323&display=swap");
@@ -190,6 +193,7 @@ const STYLES = `
 .sw-pips{display:flex;flex-wrap:wrap;gap:3px;}
 .sw-pips span{width:12px;height:12px;border:3px solid var(--ink);background:var(--well);}
 .sw-pips span.on{background:var(--pc);}
+.sw-hero-music{position:absolute;top:10px;right:10px;z-index:2;}
 .sw-icon-btn{width:52px;min-height:48px;color:var(--text);display:grid;place-items:center;cursor:pointer;}
 .sw-stage{position:relative;overflow:hidden;border:4px solid var(--ink);aspect-ratio:16/9;background:#8bd3e6;}
 .sw-stage{user-select:none;-webkit-user-select:none;}
@@ -211,6 +215,13 @@ const STYLES = `
 .sw-effects .sw-ammo.empty{background:#8e2a15;border-color:#fc683b;}
 .sw-effects .sw-ammo.empty .sw-bullet-ic{opacity:.45;filter:grayscale(1);}
 .sw-overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(26,30,46,.6);}
+.sw-replay{position:absolute;inset:0 0 auto;height:6.12%;min-height:34px;padding:0 10px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;color:#fff;background:#12142a;}
+.sw-replay strong{font-weight:400;font-size:clamp(20px,2.4vw,30px);color:var(--acc);line-height:1;}
+.sw-replay-tag{color:#ff8a5c;font-size:24px;line-height:1;animation:swBlink 1s steps(2) infinite;}
+.sw-replay-side{justify-self:end;}
+.sw-replay-side .sw-btn{min-height:0;padding:0 12px;}
+.sw-stage.replay .sw-effects,.sw-stage.replay .sw-feed{display:none;}
+.sw-emote{display:inline-flex;align-items:center;gap:5px;}
 .sw-countdown{background:rgba(26,30,46,.3);pointer-events:none;text-align:center;align-content:center;gap:6px;}
 .sw-round-label,.sw-map-label{color:#fff;background:var(--ink);padding:0 14px;}
 .sw-round-label{font-size:clamp(22px,3vw,34px);}
@@ -273,9 +284,10 @@ const STYLES = `
 .sw-legend{display:flex;flex-wrap:wrap;gap:6px 14px;}
 .sw-legend i{font-style:normal;display:inline-flex;align-items:center;gap:6px;}
 @keyframes swIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+@keyframes swBlink{50%{opacity:.5;}}
 @keyframes swPop{from{transform:scale(1.6);}to{transform:scale(1);}}
 @keyframes swFly{from{translate:0 0;}to{translate:0 -8px;}}
-@media (prefers-reduced-motion:reduce){.sw-count,.sw-card,.sw-feed-row,.sw-banner-zone,.sw-hero-fly{animation:none;}.sw-hp-fill{transition:none;}}
+@media (prefers-reduced-motion:reduce){.sw-replay-tag,.sw-count,.sw-card,.sw-feed-row,.sw-banner-zone,.sw-hero-fly{animation:none;}.sw-hp-fill{transition:none;}}
 @media (max-width:640px){.sw-root{padding:16px 8px 32px;}.sw-hero{height:170px;}}
 `;
 
@@ -289,6 +301,7 @@ function Hero({ children }) {
       <PixelSprite sheet="ship" i={3} scale={2} className="sw-hero-fly" style={{ right: "14%", top: "8%", rotate: "-130deg", animationDelay: "-.8s" }} />
       <PixelSprite sheet="ship" i={0} scale={2} className="sw-hero-fly" style={{ right: "6%", bottom: "16%", rotate: "-70deg", animationDelay: "-2s" }} />
       <h1 className="sw-title">SKY WAR</h1>
+      <MusicButton className="sw-hero-music" />
       {children}
     </div>
   );
@@ -300,6 +313,7 @@ function ControlsHelp() {
       <div><b>Bay</b><br /><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hoặc <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></div>
       <div><b>Ngắm 360°</b><br />Rê chuột, mũi máy bay luôn quay theo con trỏ</div>
       <div><b>Bắn</b><br />Chuột trái (giữ để bắn liên tục) hoặc <kbd>Space</kbd><br />Nhặt tên lửa thì có {DEFAULT_CFG.missileTime} giây để phóng bằng chuột phải hoặc <kbd>E</kbd>. Đang bay mà gặp kẻ khác gần hơn, tên lửa tự đổi mục tiêu. Đuổi {DEFAULT_CFG.missileLife} giây không trúng thì nó biến mất. Tên lửa biết lượn vòng qua núi, cua gấp khi nó tới gần để né.</div>
+      <div><b>Biểu cảm</b><br />{EMOTES.map(e => <span key={e.key} className="sw-emote" style={{ marginRight: 12 }}><kbd>{e.key}</kbd><BitIcon rows={e.rows} colors={EMOTE_COLORS} size={2} />{e.name}</span>)}<br />Đang tàng hình thì không hiện được.</div>
       <div><b>Đạn có hạn</b><br />Mặc định {DEFAULT_CFG.ammoStart} viên mỗi ván, bắn {DEFAULT_CFG.fireRate} viên/giây. Hết đạn thì nhặt hộp băng đạn.</div>
       <div><b>Luật</b><br />Mỗi ván 1 mạng. Núi cản máy bay và đạn nhưng đâm vào không mất máu. Hai máy bay đâm nhau thì nổ, mỗi bên mất {DEFAULT_CFG.collideDmg} máu (bên có khiên chỉ mất khiên). Thắng {DEFAULT_CFG.wins} ván là vô địch. Chủ phòng chỉnh được mọi chỉ số.</div>
       <div><b>Chia phe</b><br />Hai phe, mỗi phe một màu, tối đa {TEAM_MAX} người. Hạ hết phe kia là thắng ván. Đạn bay xuyên qua đồng đội, đâm đồng đội chỉ bị đẩy ra. Hai phe lệch người vẫn chơi được.</div>
@@ -326,6 +340,11 @@ export default function SkyWarApp() {
   const fieldName = isGoogle ? displayName : (name || displayName);
   const statusRef = useRef(null);
   useEffect(() => { statusRef.current = meta?.status ?? null; }, [meta?.status]);
+
+  /* ── Nhạc nền: ở sảnh và phòng chờ; trong trận thì SkyWarGame chọn theo bản đồ ── */
+  const inGame = practice || (meta?.status === "playing" && !!meta.sky);
+  useEffect(() => { if (!inGame) playMusic({ track: "title" }); }, [inGame]);
+  useEffect(() => () => playMusic(null), []);
 
   /* ── Nghe phòng ── */
   useEffect(() => {

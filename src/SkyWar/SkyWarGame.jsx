@@ -7,7 +7,7 @@ import {
   W, H, MAX_HP, PLANE_R, ACCEL, MAX_SPEED, DRAG, AIM_SPEED, BULLET_LIFE,
   BUMP_COOLDOWN, RAPID_MULT, TRIPLE_SPREAD, ITEM_R, ITEM_TYPES, TARGET_COLORS,
   pathBlocked, planeGap, planeTouches, planeTerrainHit, activeItems, dropSpot, missileAvoids, drawMap, drawZone, drawClouds, drawWeather,
-  drawPlane, drawPlaneLabel, drawShadow, pushTrail, drawTrail, drawBullet, drawMissile, drawLock, drawItem, drawCrosshair, drawParticles,
+  drawPlane, drawPlaneLabel, drawShadow, pushTrail, drawTrail, drawBullet, drawMissile, drawLock, drawItem, drawCrosshair, drawParticles, drawEmote,
   burst, explode, muzzleFlash, hitSparks, stepParticles, makeTargets, stepTarget,
 } from "./skyWarEngine";
 import {
@@ -17,12 +17,14 @@ import { getMap, resolveMap } from "./skyWarMaps";
 import { makeCrashBook, shieldedAt } from "./skyWarCrash";
 import { MISSILE_SPEED, MISSILE_R, pickLock, closerTarget, steerMissile, catchUp } from "./skyWarMissile";
 import { newTally, bump } from "./skyWarStats";
+import { makeReplay, record, markDeath, startReplay, replayState, drawReplay } from "./skyWarReplay";
+import { EMOTES, EMOTE_KEYS, EMOTE_COLORS, EMOTE_GAP_MS } from "./skyWarEmotes";
 import { zoneAt, zonePlace, outsideZone } from "./skyWarZone";
 import { loadSprites, spritesReady } from "./skyWarSprites";
 import PixelSprite from "./PixelSprite";
 import ItemIcon from "./ItemIcon";
 import MatchStats from "./MatchStats";
-import { TrophyIcon, SpeakerIcon, PilotIcon, YouIcon } from "./SkyWarArt";
+import { BitIcon, TrophyIcon, SpeakerIcon, PilotIcon, YouIcon } from "./SkyWarArt";
 import { DEFAULT_CFG, normCfg, resetCfg, ammoCap, loadSavedCfg, saveCfgLocal, saveShipLocal } from "./skyWarConfig";
 import SkyWarSettings from "./SkyWarSettings";
 import PlanePicker from "./PlanePicker";
@@ -31,6 +33,8 @@ import {
   ROUND_END_MS,
 } from "./skyWarService";
 import { sfx, isMuted, setMuted } from "./skyWarSound";
+import { playMusic, tuneMusic, refreshMusic } from "./skyWarMusic";
+import MusicButton from "./MusicButton";
 
 const NO_AVATAR = "/none.png"; // ảnh mặc định của web (AuthContext) → thay bằng đầu phi công
 const SEND_HZ = 15;
@@ -45,9 +49,10 @@ function grabMouse(canvas, lock, clicked = false) {
   if (!canLock || !lock.on || (lock.freed && !clicked) || document.pointerLockElement === canvas) return;
   try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* không hỗ trợ */ }
 }
-// phòng tập: phím 1–7 thả vật phẩm
+// phòng tập: phím 4–9 và 0 thả vật phẩm (1–3 là biểu cảm)
+const DROP_DIGITS = "4567890";
 const ITEM_NAMES = { ammo: "Băng đạn", heal: "Hồi máu", rapid: "Bắn nhanh", triple: "Đạn chùm", shield: "Khiên", missile: "Tên lửa", stealth: "Tàng hình" };
-const DROP_KEYS = Object.fromEntries(Object.keys(ITEM_NAMES).map((type, i) => [`Digit${i + 1}`, type]));
+const DROP_KEYS = Object.fromEntries(Object.keys(ITEM_NAMES).map((type, i) => [`Digit${DROP_DIGITS[i]}`, type]));
 const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyE"]);
 const STEALTH_FADE = 0.8; // s — mờ dần rồi mới mất hẳn; thời gian tàng hình tính từ lúc mất hẳn
 const STEALTH_BACK = 0.15; // s — hiện lại
@@ -102,6 +107,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
   const localRef = useRef(localMeta);
   const setLocalRef = useRef(null);
   const dropRef = useRef(null); // phòng tập: thả một vật phẩm trước mũi máy bay
+  const emoteRef = useRef(null); // hiện biểu cảm số k
+  const skipRef = useRef(null);  // bỏ qua đoạn phát lại
   const keysRef = useRef({});
   const mouseRef = useRef({ x: 0, y: 0, has: false, down: false, fire2: false });
   const liveRef = useRef({});
@@ -177,6 +184,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       const el = e.target;
       const drop = practice && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && DROP_KEYS[e.code];
       if (drop && !(el?.tagName === "INPUT" && TYPING.has(el.type))) { dropRef.current?.(drop); return; }
+      const typing = el?.tagName === "TEXTAREA" || (el?.tagName === "INPUT" && TYPING.has(el.type));
+      if (EMOTE_KEYS[e.code] && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !typing) { emoteRef.current?.(EMOTE_KEYS[e.code]); return; }
       if (!GAME_KEYS.has(e.code)) return;
       if (el?.tagName === "TEXTAREA" || (el?.tagName === "INPUT" && (TYPING.has(el.type) || e.code.startsWith("Arrow")))) return;
       e.preventDefault();
@@ -231,6 +240,11 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
   useEffect(() => {
     if ((phase === "roundEnd" || phase === "matchEnd") && roundWinner === mySide) sfx.win();
   }, [phase, roundWinner, mySide]);
+  /* ── Nhạc nền theo bản đồ, nhỏ lại khi hết ván ── */
+  const mapId = sky?.map;
+  const fightOn = phase === "fight";
+  useEffect(() => { if (mapId) playMusic(getMap(mapId).theme.music); }, [mapId]);
+  useEffect(() => { tuneMusic({ quiet: !fightOn }); }, [mapId, fightOn]);
   useEffect(() => { if (phase === "matchEnd") freeMouse(); }, [phase]); // trả chuột để bấm nút
 
   /* ── Vòng lặp game ── */
@@ -281,7 +295,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
     const s = {
       round: null, me: freshMe(myRole, null, null, false, DEFAULT_CFG), bullets: [], parts: [], disp: {},
       claimed: new Set(), deadSent: new Set(), lastBeep: null, emptyAt: 0, kills: 0,
-      targets: [], mapId: null, shake: 0, shaking: false, crashes: makeCrashBook(), bornAt: clock(), tally: newTally(null), statsSent: true,
+      targets: [], mapId: null, shake: 0, shaking: false, crashes: makeCrashBook(), bornAt: clock(), replay: makeReplay(), ended: false, replayShown: null, tally: newTally(null), statsSent: true,
     };
     // rung màn hình khi có vụ nổ — càng gần máy bay của mình càng rung mạnh
     const shakeAt = (x, y, amt) => {
@@ -289,6 +303,15 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       const d = Math.hypot(x - s.me.x, y - s.me.y);
       s.shake = Math.min(14, s.shake + amt * Math.max(0.25, 1 - d / 800));
     };
+    emoteRef.current = k => {
+      const me = s.me, now = clock();
+      // đang tàng hình mà hiện mặt lên thì lộ chỗ
+      if (!me.alive || now < me.stealthUntil || now - (me.em?.t ?? 0) < EMOTE_GAP_MS) return;
+      me.em = { k, t: now };
+      sendAcc = 1;
+      sfx.emote(k);
+    };
+    skipRef.current = () => { s.replay.clip = null; };
     let dropId = 0;
     dropRef.current = type => {
       if (!practice) return;
@@ -317,6 +340,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       s.claimed = new Set();
       s.crashes = makeCrashBook();
       s.zonePhase = null;
+      s.replay = makeReplay();
+      s.ended = false;
       s.deadSent = new Set();
       s.lastBeep = null;
       if (!practice) s.parts = [];
@@ -339,12 +364,13 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       }
       const th = map.theme;
       if (!spritesReady()) return; // sprite nhúng sẵn trong bundle, chỉ chờ giải mã vài khung đầu
-      drawMap(g, map, t, calm);
-      drawClouds(g, map, t);
+      if (sky && s.round !== sky.round) resetRound(sky, players);
+      // hết ván: đứng ở khung cuối của đoạn phát lại cho tới ván mới; hết trận thì chiếu xong là hiện bảng
+      const replay = replayState(s.replay, t, sky?.phase === "roundEnd");
+      if (replay !== "play") { drawMap(g, map, t, calm); drawClouds(g, map, t); }
       if (!sky) return;
-      if (s.round !== sky.round) resetRound(sky, players);
       const zone = zoneAt(sky, sky.phase === "fight" ? now : sky.endAt ?? now); // hết ván thì bo đứng yên
-      drawZone(g, zone, t, calm);
+      if (replay !== "play") drawZone(g, zone, t, calm);
 
       const me = s.me;
       me.ship = shipIn(sky, players, myRole); // phòng tập đổi máy bay được ngay khi đang bay
@@ -371,6 +397,10 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       } else if (sky.phase === "fight" && s.lastBeep !== 0 && s.lastBeep !== null) {
         s.lastBeep = 0; sfx.beep(true);
       }
+
+      // bo bắt đầu thu thì nhạc dồn dập lên cho tới hết ván
+      const tense = sky.phase === "fight" && !!zone && zone.phase !== "wait" && zone.phase !== "warn";
+      if (tense !== s.tense) { s.tense = tense; tuneMusic({ tense }); }
 
       // còi báo khi bo sắp thu và khi bắt đầu thu
       if (zone && sky.phase === "fight" && s.zonePhase !== zone.phase) {
@@ -412,6 +442,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         if (!isCrash) sfx.hit();
         if (me.hp <= 0) {
           me.alive = false;
+          markDeath(s.replay, t, me.x, me.y);
           me.trail = [];
           explode(s.parts, me.x, me.y, 1.3);
           shakeAt(me.x, me.y, 12);
@@ -537,7 +568,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
             if (it.type === "triple") m.tripleUntil = until + 8000;
             if (it.type === "shield") { m.shieldUntil = until + cfg.shieldTime * 1000; m.shieldHp = cfg.shieldHp; }
             if (it.type === "missile") m.missileUntil = until + cfg.missileTime * 1000;
-            if (it.type === "stealth") { m.stealthUntil = until + (STEALTH_FADE + cfg.stealthTime) * 1000; m.trail = []; sendAcc = 1; sfx.stealth(); }
+            if (it.type === "stealth") { m.stealthUntil = until + (STEALTH_FADE + cfg.stealthTime) * 1000; m.trail = []; m.em = null; sendAcc = 1; sfx.stealth(); }
             else if (it.type === "ammo") sfx.ammo(); else sfx.pickup();
             burst(s.parts, m.x, m.y, 14, [ITEM_TYPES[it.type].color, "#fff"], 140, 2.5);
             s.parts.push({ k: "ring", x: m.x, y: m.y, vx: 0, vy: 0, life: 1, fade: 2.5, s: 8, grow: 40, c: ITEM_TYPES[it.type].color });
@@ -598,6 +629,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         d.maxHp = cfgOf(role).hp;
         if (L.st && !d.st) d.trail = [];
         d.st = !!L.st;
+        if (L.em && L.et !== d.em?.t) { d.em = { k: L.em, t: L.et }; if (now - L.et < 600) sfx.emote(L.em); }
+        else if (!L.em) d.em = null;
         stepFade(d, d.st, dt);
         const kf = Math.min(1, dt * 14);
         d.x += (tx - d.x) * kf;
@@ -609,6 +642,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         d.flash = Math.max(0, d.flash - dt * 5);
         const aliveNow = L.al === 1 && sky.alive[role] !== false;
         if (d.alive && !aliveNow) {
+          markDeath(s.replay, t, d.x, d.y);
           d.trail = [];
           explode(s.parts, d.x, d.y, 1.3);
           shakeAt(d.x, d.y, 9);
@@ -798,7 +832,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         sendAcc = 0;
         net.sendLive({
           x: r1(me.x), y: r1(me.y), vx: r1(me.vx), vy: r1(me.vy), a: r3(me.a), hp: Math.round(me.hp),
-          al: me.alive ? 1 : 0, sh: shieldFrac, st: me.alive && stealthed() ? 1 : 0, rd: round, t: now,
+          al: me.alive ? 1 : 0, sh: shieldFrac, st: me.alive && stealthed() ? 1 : 0, em: me.em?.k ?? 0, et: me.em?.t ?? 0, rd: round, t: now,
         });
       }
 
@@ -829,31 +863,44 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       const seen = p => { const f = p.fade ?? 1; return p.mate ? 0.4 + 0.6 * f : f; };
       for (const [role, d] of Object.entries(s.disp)) d.mate = sameTeam(sky, myRole, role);
       if (me.alive) planes.push([meDraw, lookIn(sky, players, myRole)]);
-      for (const [p, col] of planes) if (seen(p) > 0) drawShadow(g, p, col, seen(p));
-      for (const it of activeItems(sky, now)) drawItem(g, it, t, now);
-      for (const [p] of planes) drawTrail(g, p, th.trail);
-      for (const b of s.bullets) if (b.m) drawMissile(g, b); else drawBullet(g, b, lookIn(sky, players, b.r));
-      for (const [p, col] of planes) drawPlane(g, p, col, t, seen(p));
-      drawParticles(g, s.parts);
-      drawWeather(g, map, t, calm);
-      for (const d of s.targets) if (d.alive) drawPlaneLabel(g, d, "Mục tiêu", TARGET_COLORS, false);
-      for (const [role, d] of Object.entries(s.disp)) {
-        if (!d.alive || seen(d) <= 0) continue;
-        g.globalAlpha = seen(d);
-        drawPlaneLabel(g, d, nameOf(role), lookIn(sky, players, role), false, !!sky.teams);
-        g.globalAlpha = 1;
+      if (!practice) {
+        record(s.replay, t, {
+          now, zone, parts: s.parts, items: activeItems(sky, now),
+          planes: [...Object.entries(s.disp).filter(([, d]) => d.alive), ...(me.alive ? [[myRole, meDraw]] : [])]
+            .map(([role, p]) => ({ key: role, p, col: lookIn(sky, players, role), name: nameOf(role), isMe: role === myRole, team: !!sky.teams, alpha: seen(p) })),
+          bullets: s.bullets.map(b => ({ b, col: lookIn(sky, players, b.r) })),
+        });
+        if (sky.phase !== "fight" && !s.ended) { s.ended = true; startReplay(s.replay, t); }
       }
-      if (me.alive) drawPlaneLabel(g, meDraw, nameOf(myRole), lookIn(sky, players, myRole), true, !!sky.teams);
-
-      // có tên lửa: đánh dấu kẻ sẽ bị khoá. Đang bị tên lửa bám: khung đỏ nhấp nháy quanh mình
       const chased = me.alive && !vanished(me) && s.bullets.some(b => b.m && b.tg === myRole);
-      if (me.alive && fighting && now < me.missileUntil) {
-        const key = pickLock(me, lockable());
-        if (key) drawLock(g, targetPos(key), t, false);
-      }
-      if (chased) drawLock(g, me, t, !calm);
+      if (replay === "play") drawReplay(g, s.replay, map, t, calm, () => sfx.explode());
+      else {
+        for (const [p, col] of planes) if (seen(p) > 0) drawShadow(g, p, col, seen(p));
+        for (const it of activeItems(sky, now)) drawItem(g, it, t, now);
+        for (const [p] of planes) drawTrail(g, p, th.trail);
+        for (const b of s.bullets) if (b.m) drawMissile(g, b); else drawBullet(g, b, lookIn(sky, players, b.r));
+        for (const [p, col] of planes) drawPlane(g, p, col, t, seen(p));
+        drawParticles(g, s.parts);
+        drawWeather(g, map, t, calm);
+        for (const d of s.targets) if (d.alive) drawPlaneLabel(g, d, "Mục tiêu", TARGET_COLORS, false);
+        for (const [role, d] of Object.entries(s.disp)) {
+          if (!d.alive || seen(d) <= 0) continue;
+          g.globalAlpha = seen(d);
+          drawPlaneLabel(g, d, nameOf(role), lookIn(sky, players, role), false, !!sky.teams);
+          g.globalAlpha = 1;
+        }
+        if (me.alive) drawPlaneLabel(g, meDraw, nameOf(myRole), lookIn(sky, players, myRole), true, !!sky.teams);
 
-      if (mouse.has) drawCrosshair(g, mouse.x, mouse.y);
+        // có tên lửa: đánh dấu kẻ sẽ bị khoá. Đang bị tên lửa bám: khung đỏ nhấp nháy quanh mình
+        if (me.alive && fighting && now < me.missileUntil) {
+          const key = pickLock(me, lockable());
+          if (key) drawLock(g, targetPos(key), t, false);
+        }
+        if (chased) drawLock(g, me, t, !calm);
+
+        for (const [p] of planes) drawEmote(g, p, now);
+        if (mouse.has) drawCrosshair(g, mouse.x, mouse.y);
+      }
 
       /* ── Rung màn hình (CSS transform, không vẽ lại) ── */
       if (s.shake > 0.2) {
@@ -869,13 +916,15 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
 
       /* ── HUD (DOM) — ~7 lần/giây ── */
       hudAcc += dt;
+      const shown = `${s.ended}/${replay}`;
+      if (shown !== s.replayShown) { s.replayShown = shown; hudAcc = 1; } // đổi cảnh thì cập nhật ngay
       if (hudAcc > 0.15) {
         hudAcc = 0;
         const hp = { [myRole]: me.hp };
         const alive = { [myRole]: me.alive };
         for (const [role, d] of Object.entries(s.disp)) { hp[role] = d.hp; alive[role] = d.alive; }
         setHud({
-          hp, alive, now, ammo: me.ammo, chased, unfocused: !document.hasFocus(),
+          hp, alive, now, ended: s.ended ? round : 0, replay: replayState(s.replay, t, sky.phase === "roundEnd"), ammo: me.ammo, chased, unfocused: !document.hasFocus(),
           zone: fighting && zone ? { ...zone, out: inStorm } : null,
           underTop: me.alive && me.y < 130 && Math.abs(me.x - W / 2) < 260,
           underHud: me.alive && me.y > H - 120 && me.x < 420, underFeed: me.alive && me.y < 190 && me.x > W - 420, kills: s.kills, unlimited,
@@ -935,6 +984,12 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
   const zoneNews = zone?.phase === "warn" ? `Bo sẽ thu về ${zonePlace(zone.x, zone.y)}`
     : zone?.phase === "shrink" && cfg.zoneTime * 1000 - zone.left < 5000 ? `Bo bắt đầu thu về ${zonePlace(zone.x, zone.y)}!` : null;
   const outOfAmmo = !unlimited && hud.ammo <= 0 && !meDead && !countdown;
+
+  // hết ván: chờ vòng lặp game quyết định có phát lại hay không rồi mới hiện bảng
+  const ended = (phase === "roundEnd" || phase === "matchEnd") && hud.ended === sky.round;
+  const replaying = ended && !!hud.replay;
+  const roundResult = !sky?.roundWinner ? "Hoà, không ai sống sót"
+    : sky.roundWinner === mySide ? `${teams ? "Phe bạn" : "Bạn"} thắng ván này!` : `${sideName(sky.roundWinner)} thắng ván ${sky.round}`;
 
   const act = async fn => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
 
@@ -1000,13 +1055,14 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
             Khoá chuột: {lockOn ? "Bật" : "Tắt"}
           </button>
         )}
-        <button className="sw-icon-btn" onClick={() => { const v = !muted; setMuted(v); setMutedState(v); }}
-          aria-label={muted ? "Bật âm thanh" : "Tắt âm thanh"} aria-pressed={muted}>
+        <MusicButton />
+        <button className="sw-icon-btn" onClick={() => { const v = !muted; setMuted(v); setMutedState(v); refreshMusic(); }}
+          title={muted ? "Bật âm thanh" : "Tắt hết âm thanh, cả nhạc"} aria-label={muted ? "Bật âm thanh" : "Tắt hết âm thanh"} aria-pressed={muted}>
           <SpeakerIcon muted={muted} />
         </button>
       </div>
 
-      <div className="sw-stage">
+      <div className={`sw-stage${replaying ? " replay" : ""}`}>
         <canvas ref={canvasRef} className="sw-canvas" role="img" tabIndex={-1} onContextMenu={e => e.preventDefault()}
           aria-label="Chiến trường Sky War nhìn từ trên cao. WASD hoặc mũi tên để bay, rê chuột để ngắm, chuột trái để bắn, chuột phải hoặc E để phóng tên lửa." />
 
@@ -1068,18 +1124,26 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           </div>
         )}
 
-        {sky?.phase === "roundEnd" && (
+        {replaying && (
+          <div className="sw-replay" role="status">
+            <span className="sw-replay-tag">{hud.replay === "play" ? "Phát lại" : ""}</span>
+            <strong>{roundResult}</strong>
+            <span className="sw-replay-side">
+              {phase === "matchEnd" && <button className="sw-btn sw-btn-sm" onClick={() => skipRef.current?.()}>Bỏ qua</button>}
+            </span>
+          </div>
+        )}
+
+        {phase === "roundEnd" && ended && !replaying && (
           <div className="sw-overlay" role="status">
             <div className="sw-card">
-              <h2 className="sw-card-title">
-                {sky.roundWinner ? (sky.roundWinner === mySide ? `${teams ? "Phe bạn" : "Bạn"} thắng ván này!` : `${sideName(sky.roundWinner)} thắng ván ${sky.round}`) : "Hoà, không ai sống sót"}
-              </h2>
+              <h2 className="sw-card-title">{roundResult}</h2>
               <p className="sw-card-sub">Ván tiếp theo bắt đầu ngay sau đây…</p>
             </div>
           </div>
         )}
 
-        {sky?.phase === "matchEnd" && (
+        {phase === "matchEnd" && ended && !replaying && (
           <div className="sw-overlay">
             <div className="sw-card" role="dialog" aria-labelledby="sw-match-title">
               {!teams && <TrophyIcon />}
@@ -1116,8 +1180,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         <div className="sw-drops" role="group" aria-label="Thả vật phẩm để thử">
           <span>Thả:</span>
           {Object.entries(ITEM_NAMES).map(([type, name], i) => (
-            <button key={type} className="sw-btn sw-btn-sm" onClick={() => dropRef.current?.(type)} title={`Phím ${i + 1}`}>
-              <kbd aria-hidden="true">{i + 1}</kbd><ItemIcon type={type} />{name}
+            <button key={type} className="sw-btn sw-btn-sm" onClick={() => dropRef.current?.(type)} title={`Phím ${DROP_DIGITS[i]}`}>
+              <kbd aria-hidden="true">{DROP_DIGITS[i]}</kbd><ItemIcon type={type} />{name}
             </button>
           ))}
         </div>
@@ -1128,6 +1192,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         <span>Rê chuột: ngắm</span>
         <span>Chuột trái / <kbd>Space</kbd>: bắn</span>
         <span>Chuột phải / <kbd>E</kbd>: phóng tên lửa</span>
+        {EMOTES.map(e => <span key={e.key} className="sw-emote"><kbd>{e.key}</kbd><BitIcon rows={e.rows} colors={EMOTE_COLORS} size={2} />{e.name}</span>)}
         {canLock && lockOn && <span><kbd>Esc</kbd> nhả chuột</span>}
         <span>Đâm nhau: mỗi bên −{cfg.collideDmg} máu</span>
         {teams && <span>Bắn trúng, đâm trúng đồng đội: {cfg.friendly ? "có mất máu" : "không sao"}</span>}
