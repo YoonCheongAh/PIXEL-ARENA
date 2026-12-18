@@ -11,26 +11,26 @@ import {
   burst, explode, muzzleFlash, hitSparks, stepParticles, makeTargets, stepTarget,
 } from "./skyWarEngine";
 import {
-  SLOTS, TEAM_IDS, teamInfo, lookIn, shipIn, sideOf, sameTeam, isAlly, spawnOf, randomSpawns, startProblem, shipCfg,
+  SLOTS, TEAM_IDS, onlineRoles, teamInfo, lookIn, shipIn, sideOf, sameTeam, isAlly, spawnOf, randomSpawns, startProblem, shipCfg,
 } from "./skyWarTeams";
 import { getMap, resolveMap } from "./skyWarMaps";
 import { makeCrashBook, shieldedAt } from "./skyWarCrash";
 import { MISSILE_SPEED, MISSILE_R, pickLock, closerTarget, steerMissile, catchUp } from "./skyWarMissile";
-import { newTally, bump } from "./skyWarStats";
+import { newTally, bump, recordDeath } from "./skyWarStats";
 import { makeReplay, record, markDeath, startReplay, replayState, drawReplay } from "./skyWarReplay";
 import { EMOTES, EMOTE_KEYS, EMOTE_COLORS, EMOTE_GAP_MS } from "./skyWarEmotes";
 import { zoneAt, zonePlace, outsideZone } from "./skyWarZone";
 import { loadSprites, spritesReady } from "./skyWarSprites";
 import PixelSprite from "./PixelSprite";
 import ItemIcon from "./ItemIcon";
-import MatchStats from "./MatchStats";
+import MatchStats, { WinPips, RestartWipe } from "./MatchStats";
 import { BitIcon, TrophyIcon, SpeakerIcon, PilotIcon, YouIcon } from "./SkyWarArt";
 import { DEFAULT_CFG, normCfg, resetCfg, ammoCap, loadSavedCfg, saveCfgLocal, saveShipLocal } from "./skyWarConfig";
 import SkyWarSettings from "./SkyWarSettings";
 import PlanePicker from "./PlanePicker";
 import {
-  markDead, nextRound, rematch, backToLobby, claimItem, sendLive, sendShot, sendCrash, sendFeed, sendStats,
-  ROUND_END_MS,
+  markDead, nextRound, rematch, voteRematch, notAgreed, backToLobby, claimItem, sendLive, sendShot, sendCrash, sendFeed, sendStats,
+  ROUND_END_MS, COUNTDOWN_MS,
 } from "./skyWarService";
 import { sfx, isMuted, setMuted } from "./skyWarSound";
 import { playMusic, tuneMusic, refreshMusic } from "./skyWarMusic";
@@ -56,6 +56,8 @@ const DROP_KEYS = Object.fromEntries(Object.keys(ITEM_NAMES).map((type, i) => [`
 const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyE"]);
 const STEALTH_FADE = 0.8; // s — mờ dần rồi mới mất hẳn; thời gian tàng hình tính từ lúc mất hẳn
 const STEALTH_BACK = 0.15; // s — hiện lại
+const HIT_MARK_S = 0.15;  // tâm ngắm chớp chừng này khi bắn trúng
+const LOW_HP = 0.25;     // dưới chừng này thì viền màn hình đỏ lên
 const RETARGET_S = 0.4;   // s giữa hai lần tên lửa đổi mục tiêu
 const LOCK_KEY = "skywar_mouselock";
 const canLock = typeof Element !== "undefined" && !!Element.prototype.requestPointerLock;
@@ -118,9 +120,10 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
   const infAmmoRef = useRef(infAmmo);
   const [hud, setHud] = useState({ hp: {}, alive: {}, eff: {}, ammo: 0, kills: 0, now: 0 });
   const [feed, setFeed] = useState([]);
+  const [stats, setStats] = useState(null);
   const [muted, setMutedState] = useState(isMuted());
   const [busy, setBusy] = useState(false);
-  const [lockOn, setLockOn] = useState(() => { try { return localStorage.getItem(LOCK_KEY) !== "0"; } catch { return true; } });
+  const [lockOn, setLockOn] = useState(() => { try { return localStorage.getItem(LOCK_KEY) === "1"; } catch { return false; } });
   const [locked, setLocked] = useState(false);
   const lockRef = useRef({ on: lockOn, freed: false }); // freed: người chơi tự bấm Esc → đừng tự khoá lại, chờ họ bấm vào màn hình
 
@@ -149,7 +152,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       const v = snap.val();
       if (v) setFeed(f => [...f.slice(-4), { id: snap.key, ...v }]);
     });
-    return () => { offLive(); offShots(); offCrash(); offFeed(); };
+    const offStats = onValue(ref(db, `rooms/${roomId}/skystats`), snap => setStats(snap.val()));
+    return () => { offLive(); offShots(); offCrash(); offFeed(); offStats(); };
   }, [roomId, practice]);
 
   /* ── Khoá chuột trong khung game (Pointer Lock): chuột không vẩy ra ngoài được ── */
@@ -245,6 +249,11 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
   const fightOn = phase === "fight";
   useEffect(() => { if (mapId) playMusic(getMap(mapId).theme.music); }, [mapId]);
   useEffect(() => { tuneMusic({ quiet: !fightOn }); }, [mapId, fightOn]);
+  // hết trận: đủ người xác nhận (người đã thoát không tính) thì vào trận mới
+  const allAgreed = phase === "matchEnd" && !startProblem(players, sky.cfg) && !notAgreed(sky, players).length;
+  useEffect(() => { if (allAgreed) rematch(roomId, metaRef.current.players); }, [allAgreed, roomId]);
+  const isRematch = fightOn && !!sky?.was;
+  useEffect(() => { if (isRematch) sfx.restart(); }, [isRematch]);
   useEffect(() => { if (phase === "matchEnd") freeMouse(); }, [phase]); // trả chuột để bấm nút
 
   /* ── Vòng lặp game ── */
@@ -295,7 +304,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
     const s = {
       round: null, me: freshMe(myRole, null, null, false, DEFAULT_CFG), bullets: [], parts: [], disp: {},
       claimed: new Set(), deadSent: new Set(), lastBeep: null, emptyAt: 0, kills: 0,
-      targets: [], mapId: null, shake: 0, shaking: false, crashes: makeCrashBook(), bornAt: clock(), replay: makeReplay(), ended: false, replayShown: null, tally: newTally(null), statsSent: true,
+      targets: [], mapId: null, shake: 0, shaking: false, crashes: makeCrashBook(), bornAt: clock(), replay: makeReplay(), ended: false, replayShown: null, tally: newTally(null), statsSent: true, hurtBy: new Set(), hitAt: -1,
     };
     // rung màn hình khi có vụ nổ — càng gần máy bay của mình càng rung mạnh
     const shakeAt = (x, y, amt) => {
@@ -312,6 +321,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       sfx.emote(k);
     };
     skipRef.current = () => { s.replay.clip = null; };
+    const markHit = () => { s.hitAt = performance.now() / 1000; sfx.hit(); };
     let dropId = 0;
     dropRef.current = type => {
       if (!practice) return;
@@ -329,6 +339,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       s.round = sky.round;
       if (s.tally.mid !== (sky.mid ?? null)) s.tally = newTally(sky.mid ?? null); // trận mới
       s.statsSent = false;
+      s.hurtBy = new Set();
       mouseRef.current.fire2 = keysRef.current.KeyE = false;
       // ván mới: lấy lại bàn phím và chuột, trừ khi đang gõ vào ô nhập
       const el = document.activeElement;
@@ -365,8 +376,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       const th = map.theme;
       if (!spritesReady()) return; // sprite nhúng sẵn trong bundle, chỉ chờ giải mã vài khung đầu
       if (sky && s.round !== sky.round) resetRound(sky, players);
-      // hết ván: đứng ở khung cuối của đoạn phát lại cho tới ván mới; hết trận thì chiếu xong là hiện bảng
-      const replay = replayState(s.replay, t, sky?.phase === "roundEnd");
+      // hết ván: chiếu lại pha hạ, xong thì hiện bảng điểm
+      const replay = replayState(s.replay, t);
       if (replay !== "play") { drawMap(g, map, t, calm); drawClouds(g, map, t); }
       if (!sky) return;
       const zone = zoneAt(sky, sky.phase === "fight" ? now : sky.endAt ?? now); // hết ván thì bo đứng yên
@@ -393,7 +404,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
       /* Đếm ngược */
       if (sky.phase === "fight" && now < sky.startAt) {
         const sec = Math.ceil((sky.startAt - now) / 1000);
-        if (sec !== s.lastBeep) { s.lastBeep = sec; sfx.beep(false); }
+        if (sec !== s.lastBeep && now >= sky.startAt - COUNTDOWN_MS) { s.lastBeep = sec; sfx.beep(false); }
       } else if (sky.phase === "fight" && s.lastBeep !== 0 && s.lastBeep !== null) {
         s.lastBeep = 0; sfx.beep(true);
       }
@@ -437,6 +448,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           if (me.shieldHp <= 0) breakShield();
           if (amt <= 0) return;
         }
+        const foe = isCrash ? by.slice(6) : by;
+        if (by !== "zone" && !sameTeam(sky, myRole, foe)) s.hurtBy.add(foe);
         me.hp = Math.max(0, me.hp - amt);
         me.flash = 1;
         if (!isCrash) sfx.hit();
@@ -450,7 +463,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           net.markDead(myRole, round, isCrash);
           const other = isCrash ? by.slice(6) : null;
           if (by === "zone") s.tally.zone += 1;
-          else if (!sameTeam(sky, myRole, other ?? by)) bump(s.tally.kills, other ?? by);
+          recordDeath(s.tally, round, by !== "zone" && !sameTeam(sky, myRole, foe) ? foe : null, s.hurtBy);
           net.sendStats(s.tally);
           net.sendFeed(by === "zone" ? `${nameOf(myRole)} chết ngoài bo`
             : other === "target" ? `${nameOf(myRole)} đâm vào mục tiêu`
@@ -788,6 +801,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
             if (role === b.r || isAlly(sky, b.r, role) || !d.alive || !hits(d)) continue;
             gone = true;
             hitSparks(s.parts, x1, y1);
+            if (b.r === myRole && !sameTeam(sky, myRole, role)) markHit();
             break;
           }
         }
@@ -796,7 +810,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
             if (!d.alive || !hits(d)) continue;
             gone = true;
             hitSparks(s.parts, x1, y1);
-            sfx.hit();
+            if (b.r === myRole) markHit();
             hitTarget(d, dmg);
             break;
           }
@@ -899,7 +913,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         if (chased) drawLock(g, me, t, !calm);
 
         for (const [p] of planes) drawEmote(g, p, now);
-        if (mouse.has) drawCrosshair(g, mouse.x, mouse.y);
+        if (mouse.has) drawCrosshair(g, mouse.x, mouse.y, t - s.hitAt < HIT_MARK_S);
       }
 
       /* ── Rung màn hình (CSS transform, không vẽ lại) ── */
@@ -924,7 +938,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         const alive = { [myRole]: me.alive };
         for (const [role, d] of Object.entries(s.disp)) { hp[role] = d.hp; alive[role] = d.alive; }
         setHud({
-          hp, alive, now, ended: s.ended ? round : 0, replay: replayState(s.replay, t, sky.phase === "roundEnd"), ammo: me.ammo, chased, unfocused: !document.hasFocus(),
+          hp, alive, now, ended: s.ended ? round : 0, replay: replayState(s.replay, t), ammo: me.ammo, chased, unfocused: !document.hasFocus(),
           zone: fighting && zone ? { ...zone, out: inStorm } : null,
           underTop: me.alive && me.y < 130 && Math.abs(me.x - W / 2) < 260,
           underHud: me.alive && me.y > H - 120 && me.x < 420, underFeed: me.alive && me.y < 190 && me.x > W - 420, kills: s.kills, unlimited,
@@ -954,6 +968,10 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
   const roles = SLOTS.filter(r => sky?.alive?.[r] !== undefined || (sky?.wins?.[r] !== undefined && players?.[r]));
   const now = hud.now || clockOf(practice)();
   const countdown = sky?.phase === "fight" && now < sky.startAt ? Math.ceil((sky.startAt - now) / 1000) : 0;
+  // chơi lại: chạy hiệu ứng trước, xong mới đếm ngược
+  const restarted = !practice && !!sky?.was && countdown > 0;
+  const restarting = restarted && now < sky.startAt - COUNTDOWN_MS;
+  const roundNo = (sky?.round ?? 1) - (sky?.first ?? 1) + 1;
   const nameOf = r => players?.[r]?.name ?? r;
   const meDead = sky?.phase === "fight" && !countdown && hud.alive[myRole] === false;
   const recentFeed = feed.filter(f => (practice || f.rd === sky?.round) && now - f.t < 6000);
@@ -961,13 +979,17 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
   const matesOf = r => roles.filter(x => sameTeam(sky, r, x));
   const liveMates = matesOf(myRole).filter(r => sky.alive[r] && hud.alive[r] !== false).map(nameOf);
   const cantRematch = sky?.phase === "matchEnd" ? startProblem(players, sky.cfg) : null;
+  const agreed = !!sky?.again?.[myRole];
+  const waitingFor = sky?.phase === "matchEnd" ? notAgreed(sky, players) : [];
+  const voters = onlineRoles(players).length;
   const standings = (teams ? TEAM_IDS : SLOTS).filter(r => sky?.wins?.[r] !== undefined)
     .sort((a, b) => (b === sky.matchWinner) - (a === sky.matchWinner) || (sky.wins[b] ?? 0) - (sky.wins[a] ?? 0));
   const cfg = sky?.cfg ?? DEFAULT_CFG;
   const unlimited = hud.unlimited ?? (cfg.ammoStart === 0 || (practice && infAmmo));
   const winsNeed = cfg.wins;
   const myCfg = shipCfg(cfg, shipIn(sky, players, myRole));
-  const roleOrder = [...standings.flatMap(x => (teams ? SLOTS.filter(r => teams[r] === x) : [x]))];
+  const lowHp = phase === "fight" && hud.alive[myRole] && hud.hp[myRole] > 0 && hud.hp[myRole] < myCfg.hp * LOW_HP;
+  const isHost = onlineRoles(players)[0] === myRole; // người vào sớm nhất còn online, như ở phòng chờ
   const changeCfg = (key, value) => {
     // đọc cfg mới nhất (không dùng bản trong closure, tránh ghi đè khi đổi liên tiếp)
     setLocalRef.current?.(m => {
@@ -989,14 +1011,23 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
   const ended = (phase === "roundEnd" || phase === "matchEnd") && hud.ended === sky.round;
   const replaying = ended && !!hud.replay;
   const roundResult = !sky?.roundWinner ? "Hoà, không ai sống sót"
-    : sky.roundWinner === mySide ? `${teams ? "Phe bạn" : "Bạn"} thắng ván này!` : `${sideName(sky.roundWinner)} thắng ván ${sky.round}`;
+    : sky.roundWinner === mySide ? `${teams ? "Phe bạn" : "Bạn"} thắng ván này!` : `${sideName(sky.roundWinner)} thắng ván ${roundNo}`;
 
   const act = async fn => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
 
-  const pips = wins => (
-    <div className="sw-pips" aria-hidden="true">
-      {Array.from({ length: winsNeed }, (_, i) => <span key={i} className={i < wins ? "on" : ""} />)}
-    </div>
+  // ô của ván vừa thắng để trống tới khi bảng điểm hiện ra, rồi đổ màu cùng lúc với bảng
+  const pips = side => (
+    <WinPips wins={sky?.wins?.[side] ?? 0} need={winsNeed} was={restarted ? sky.was[side] ?? 0 : 0}
+      fresh={phase === "fight" || sky?.roundWinner !== side ? null : ended && !replaying ? "fill" : "hold"} />
+  );
+  const board = (phase === "roundEnd" || phase === "matchEnd") && (
+    <MatchStats key={sky.round} stats={stats} mid={sky.mid ?? null} round={sky.round} winner={sky.roundWinner ?? null}
+      need={winsNeed} teams={!!teams} myRole={myRole} full={phase === "matchEnd"} again={phase === "matchEnd" ? sky.again : null}
+      groups={standings.map(side => ({
+        side, name: sideName(side) + (teams && side === mySide ? " (phe bạn)" : ""), wins: sky.wins[side] ?? 0,
+        color: teams ? teamInfo(cfg, side).body : lookIn(sky, players, side).body,
+        rows: (teams ? SLOTS.filter(r => teams[r] === side) : [side]).map(r => ({ role: r, name: nameOf(r), color: lookIn(sky, players, r).body })),
+      }))} />
   );
   const playerCard = r => {
     const maxHp = shipCfg(cfg, shipIn(sky, players, r)).hp;
@@ -1017,7 +1048,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
         <div className="sw-pinfo" aria-hidden="true">
           <div className="sw-pname">{r === myRole && <YouIcon />}<span>{nameOf(r)}</span>{offline && <span className="sw-off">offline</span>}</div>
           <div className="sw-hp"><div className="sw-hp-fill" style={{ transform: `scaleX(${dead ? 0 : Math.min(1, hp / maxHp)})` }} /></div>
-          {showWins && pips(wins)}
+          {showWins && pips(r)}
         </div>
       </div>
     );
@@ -1031,7 +1062,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
             aria-label={`${teamInfo(cfg, id).name}${id === mySide ? " (phe bạn)" : ""}, thắng ${sky.wins?.[id] ?? 0}/${winsNeed} ván`}>
             <div className="sw-team-head" aria-hidden="true">
               {id === mySide && <YouIcon />}<span>{teamInfo(cfg, id).name}</span>
-              {pips(sky.wins?.[id] ?? 0)}
+              {pips(id)}
             </div>
             <div className="sw-team-cards" role="list">{roles.filter(r => teams[r] === id).map(playerCard)}</div>
           </section>
@@ -1088,9 +1119,10 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           <div className="sw-banner sw-lockhint" role="status">{hud.unfocused ? "Bấm vào màn hình để điều khiển" : "Bấm vào màn hình để khoá chuột"}</div>
         )}
 
-        {countdown > 0 && (
+        {restarted && <RestartWipe key={sky.round} title={restarting} />}
+        {countdown > 0 && !restarting && (
           <div className="sw-overlay sw-countdown" role="status">
-            <div className="sw-round-label">{practice ? (sky.round > 1 ? "Hồi sinh" : "Phòng tập") : `Ván ${sky.round}`}</div>
+            <div className="sw-round-label">{practice ? (sky.round > 1 ? "Hồi sinh" : "Phòng tập") : `Ván ${roundNo}`}</div>
             <div className="sw-map-label">{getMap(sky.map).name}</div>
             {teams?.[myRole] && (
               <div className="sw-team-label" style={{ "--tc": teamInfo(cfg, mySide).body }}>
@@ -1124,6 +1156,8 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           </div>
         )}
 
+        {lowHp && <div className="sw-lowhp" aria-hidden="true" />}
+
         {replaying && (
           <div className="sw-replay" role="status">
             <span className="sw-replay-tag">{hud.replay === "play" ? "Phát lại" : ""}</span>
@@ -1138,6 +1172,7 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
           <div className="sw-overlay" role="status">
             <div className="sw-card">
               <h2 className="sw-card-title">{roundResult}</h2>
+              {board}
               <p className="sw-card-sub">Ván tiếp theo bắt đầu ngay sau đây…</p>
             </div>
           </div>
@@ -1150,25 +1185,19 @@ export default function SkyWarGame({ roomId, myRole, meta: onlineMeta, onLeave, 
               <h2 className="sw-card-title" id="sw-match-title" role="status">
                 {sky.matchWinner === mySide ? `${teams ? "Phe bạn" : "Bạn"} vô địch!` : sky.matchWinner ? `${sideName(sky.matchWinner)} vô địch!` : "Trận đấu kết thúc"}
               </h2>
-              {teams && <ol className="sw-standings">
-                {standings.map((r, i) => (
-                  <li key={r} style={{ "--pc": teamInfo(cfg, r).body }}>
-                    <span className="sw-rank" aria-hidden="true">{i + 1}</span>
-                    <span className="sw-st-name">
-                      {sideName(r)}{r === mySide ? " (phe bạn)" : ""}
-                    </span>
-                    <span className="sw-st-wins">{sky.wins[r] ?? 0} ván</span>
-                  </li>
-                ))}
-              </ol>}
-              <MatchStats roomId={roomId} mid={sky.mid ?? null} myRole={myRole}
-                rows={roleOrder.map(r => ({ role: r, name: nameOf(r), color: lookIn(sky, players, r).body, wins: teams ? null : sky.wins[r] ?? 0 }))} />
-              {cantRematch && <p className="sw-card-sub">Không đấu lại được: {cantRematch.toLowerCase()}</p>}
+              {board}
+              {cantRematch && <p className="sw-card-sub">Chưa chơi lại được: {cantRematch.toLowerCase()}</p>}
+              {!cantRematch && (
+                <p className="sw-card-sub" role="status">
+                  {waitingFor.length === voters ? "Cả phòng cùng xác nhận thì chơi lại"
+                    : waitingFor.length ? `Chờ ${waitingFor.map(r => (r === myRole ? "bạn" : nameOf(r))).join(", ")} xác nhận chơi lại` : "Đủ người, bắt đầu!"}
+                </p>
+              )}
               <div className="sw-card-actions">
-                <button className="sw-btn sw-btn-primary" disabled={busy || !!cantRematch} autoFocus
-                  onClick={() => act(() => rematch(roomId, players))}>Đấu lại</button>
-                <button className="sw-btn" disabled={busy}
-                  onClick={() => act(() => backToLobby(roomId, players))}>Về phòng chờ</button>
+                <button className={`sw-btn${agreed ? "" : " sw-btn-primary"}`} disabled={busy || !!cantRematch} aria-pressed={agreed}
+                  onClick={() => act(() => voteRematch(roomId, myRole, !agreed))}>{agreed ? "Huỷ chơi lại" : "Chơi lại"} ({voters - waitingFor.length}/{voters})</button>
+                {isHost && <button className="sw-btn" disabled={busy} title="Đưa cả phòng về phòng chờ"
+                  onClick={() => act(() => backToLobby(roomId, players))}>Về phòng chờ</button>}
                 <button className="sw-btn sw-btn-ghost" onClick={onLeave}>Thoát</button>
               </div>
             </div>

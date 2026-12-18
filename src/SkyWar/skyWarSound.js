@@ -66,6 +66,12 @@ export const sfx = {
   locked: () => [988, 988, 988].forEach((f, i) => tone({ type: "square", from: f, dur: 0.07, vol: 0.06, delay: i * 0.12 })),
   stealth: () => [880, 660, 440].forEach((f, i) => tone({ type: "sine", from: f, to: f * 0.7, dur: 0.14, vol: 0.09, delay: i * 0.07 })),
   emote: k => [[660, 880, 990], [520, 440, 330], [740, 620, 740]][k - 1].forEach((f, i) => tone({ type: "triangle", from: f, dur: 0.08, vol: 0.06, delay: i * 0.07 })),
+  count: () => [880, 1320].forEach((f, i) => tone({ type: "square", from: f, dur: 0.06, vol: 0.045, delay: i * 0.05 })),
+  restart: () => {
+    tone({ type: "square", from: 880, to: 110, dur: 0.45, vol: 0.05 });
+    [262, 392, 523, 784].forEach((f, i) => tone({ type: "square", from: f, dur: 0.09, vol: 0.05, delay: 0.6 + i * 0.09 }));
+  },
+  star: () => [784, 1175, 1568].forEach((f, i) => tone({ type: "triangle", from: f, dur: 0.14, vol: 0.1, delay: i * 0.07 })),
   win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: "triangle", from: f, dur: 0.16, vol: 0.1, delay: i * 0.1 })),
 };
 

@@ -577,11 +577,12 @@ export function drawItem(g, it, t, now) {
   g.globalAlpha = 1;
 }
 
-export function drawCrosshair(g, x, y) {
+/** hit: vừa bắn trúng → tâm ngắm chớp đỏ */
+export function drawCrosshair(g, x, y, hit = false) {
   const ink = silhouette("tile", 27, INK);
   const cx = Math.round(x) - 16, cy = Math.round(y) - 16;
   for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) g.drawImage(ink, cx + dx, cy + dy, 32, 32);
-  g.drawImage(sprite("tile", 27), cx, cy, 32, 32);
+  g.drawImage(hit ? silhouette("tile", 27, "#ff3b2f") : sprite("tile", 27), cx, cy, 32, 32);
 }
 
 /* ─────────────────────────────────────────────

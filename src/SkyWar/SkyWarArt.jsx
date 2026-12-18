@@ -148,3 +148,19 @@ export function NoteIcon({ level }) {
 export function SpeakerIcon({ muted }) {
   return <BitIcon rows={muted ? SPEAKER_OFF : SPEAKER} size={2} colors={{ "#": "currentColor" }} />;
 }
+
+const RESTART = [
+  "...#####..#",
+  "..#.....#.#",
+  ".#.......##",
+  "#......####",
+  "#..........",
+  "#..........",
+  "#.........#",
+  ".#.......#.",
+  "..#.....#..",
+  "...#####...",
+];
+export function RestartIcon() {
+  return <BitIcon rows={RESTART} size={5} colors={{ "#": "#ffbd20" }} />;
+}

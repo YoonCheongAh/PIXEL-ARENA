@@ -54,11 +54,11 @@ export function startReplay(r, t) {
   return true;
 }
 
-/** "wait" = sắp chiếu, "play" = đang chiếu, null = không có hoặc đã xong. hold = chiếu xong thì đứng ở khung cuối */
-export function replayState(r, t, hold = false) {
+/** "wait" = sắp chiếu, "play" = đang chiếu, null = không có hoặc đã xong */
+export function replayState(r, t) {
   if (!r.clip) return null;
   if (t < r.clip.begin) return "wait";
-  return hold || t < r.clip.begin + FAST_PART + SLOW_PART ? "play" : null;
+  return t < r.clip.begin + FAST_PART + SLOW_PART ? "play" : null;
 }
 
 /** Trộn hai khung liền nhau để quay chậm vẫn mượt */

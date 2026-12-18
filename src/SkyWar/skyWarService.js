@@ -3,9 +3,9 @@
 
    rooms/{id}/status, players, members        — như các game khác
    rooms/{id}/sky       — trạng thái ván (tần suất thấp, vào React state):
-        { round, mid: mã trận, phase: "fight"|"roundEnd"|"matchEnd", startAt, endAt, seed,
+        { round, first: ván đầu của trận này, was: tỉ số trận trước (chỉ khi chơi lại), mid: mã trận, phase: "fight"|"roundEnd"|"matchEnd", startAt, endAt, seed,
           alive: {role: true|false}, spawns: {role: góc} (chỉ khi đấu đơn), taken: {itemKey: role}, teams: {role: phe} (chỉ khi chia phe),
-          wins: {bên: n}, roundWinner, matchWinner } — "bên" là phe hoặc người chơi, xem skyWarTeams.js
+          wins: {bên: n}, roundWinner, matchWinner, again: {role: true} (hết trận, ai đã xác nhận chơi lại) } — "bên" là phe hoặc người chơi, xem skyWarTeams.js
    rooms/{id}/skylive/{role} — vị trí/máu máy bay, ~15 lần/giây (KHÔNG vào React)
    rooms/{id}/skyshots/{push} — mỗi phát bắn { r, x, y, a, t, rd }; tên lửa thêm m: 1, id, tg: mục tiêu;
                                    m: 2 = tên lửa id đổi sang mục tiêu tg (chỉ máy người phóng quyết định)
@@ -29,7 +29,8 @@ import { resolveMap } from "./skyWarMaps";
 export const GAME_TYPE = "skywar";
 export const MAX_PLAYERS = 4;
 export const COUNTDOWN_MS = 3000;
-export const ROUND_END_MS = 5500; // đủ để chiếu hết đoạn phát lại (REPLAY_TOTAL trong skyWarReplay.js)
+export const RESTART_MS = 1800; // hiệu ứng chơi lại, rồi mới đếm ngược
+export const ROUND_END_MS = 8300; // đoạn phát lại (REPLAY_TOTAL trong skyWarReplay.js, gần 5 giây) rồi bảng điểm khoảng 3,5 giây
 
 function genRoomId() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -103,11 +104,12 @@ const newMatchId = () => Math.floor(Math.random() * 1e9);
 /** Các bên tham gia: 2 phe, hoặc từng người khi đấu đơn */
 const sidesFor = (roles, cfg) => (cfg?.mode === "team" ? TEAM_IDS : roles);
 
-function freshSky(players, round, wins, cfg, prevMap, mid = newMatchId()) {
+function freshSky(players, round, wins, cfg, prevMap, mid = newMatchId(), first = round) {
   const c = normCfg(cfg);
   const roles = onlineRoles(players);
   return {
     round,
+    first,
     mid,
     cfg: c,
     map: resolveMap(c.map, prevMap),
@@ -212,17 +214,27 @@ export async function nextRound(roomId, round, players) {
       const best = left ?? Object.keys(wins).sort((a, b) => (wins[b] ?? 0) - (wins[a] ?? 0))[0] ?? null;
       return { ...sky, phase: "matchEnd", matchWinner: best, endAt: serverNow() };
     }
-    return freshSky(players, round + 1, sky.wins, sky.cfg, sky.map, sky.mid ?? null);
+    return freshSky(players, round + 1, sky.wins, sky.cfg, sky.map, sky.mid ?? null, sky.first ?? 1);
   }, false);
   if (ok) clearChannels(roomId).catch(() => {});
   return ok;
 }
 
-/** Đấu lại ngay với những người đang online (giữ phòng, reset số ván thắng) */
+/** Còn ai đang online mà chưa bấm chơi lại */
+export const notAgreed = (sky, players) => onlineRoles(players).filter(r => !sky?.again?.[r]);
+
+/** Hết trận: xác nhận hoặc rút lại việc chơi lại */
+export function voteRematch(roomId, role, yes) {
+  return skyTx(roomId, sky => (sky.phase === "matchEnd" ? { ...sky, again: { ...sky.again, [role]: yes || null } } : undefined));
+}
+
+/** Mọi người đang online đều đã xác nhận → trận mới, về lại ván 1. Máy nào cũng gọi, transaction chỉ cho chạy 1 lần.
+ *  round vẫn tăng tiếp để phân biệt với dữ liệu còn sót của trận trước; số ván hiện ra tính từ first */
 export async function rematch(roomId, players) {
   const ok = await skyTx(roomId, sky => {
-    if (sky.phase !== "matchEnd" || startProblem(players, sky.cfg)) return;
-    return freshSky(players, (sky.round ?? 0) + 1, undefined, sky.cfg, sky.map);
+    if (sky.phase !== "matchEnd" || startProblem(players, sky.cfg) || notAgreed(sky, players).length) return;
+    const next = freshSky(players, (sky.round ?? 0) + 1, undefined, sky.cfg, sky.map);
+    return { ...next, was: sky.wins ?? null, startAt: next.startAt + RESTART_MS };
   }, false);
   if (ok) clearChannels(roomId).catch(() => {});
   return ok;
